@@ -1,0 +1,9 @@
+{
+  "name": "ai-powered-location-html-template",
+  "version": "0.1.0",
+  "private": true,
+  "description": "课堂签到汇总统计报告系统 · 纯离线 HTML 模板 Demo",
+  "scripts": {
+    "dev": "node server.js"
+  }
+}

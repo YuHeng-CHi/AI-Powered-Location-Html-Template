@@ -1,0 +1,152 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>课堂签到小助手 · 签到汇总报告</title>
+  <link rel="stylesheet" href="src/css/style.css" />
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect x='2' y='2' width='12' height='12' rx='4' fill='%23f0b429'/%3E%3C/svg%3E" />
+</head>
+<body class="compact">
+
+  <!-- 天空区：背景随一天中的时段变化 -->
+  <header class="hero" id="hero">
+    <div class="sky-orb" id="skyOrb"></div>
+    <div class="cloud c1"></div>
+    <div class="cloud c2"></div>
+    <div class="cloud c3"></div>
+    <div id="skyDecor"></div>
+
+    <div class="hero-inner">
+      <p class="greeting" id="greeting">
+        早上好，早八人
+        <small id="dateLine">—</small>
+      </p>
+      <div class="polaroids detail-only">
+        <figure class="polaroid p1">
+          <img src="assets/campus-road.jpg" alt="校园林荫道" loading="lazy" />
+          <span>上学路</span>
+        </figure>
+        <figure class="polaroid p2">
+          <img src="assets/campus-building.jpg" alt="教学楼" loading="lazy" />
+          <span>教学楼</span>
+        </figure>
+      </div>
+    </div>
+  </header>
+
+  <main>
+    <!-- 最新场次大卡 -->
+    <section class="today-card reveal" style="--d: 0s" id="todayCard">
+      <div class="today-head">
+        <h2 id="todayTitle">最新一场签到</h2>
+        <span class="chip"><i></i><span id="todayChip">已同步</span></span>
+      </div>
+      <div class="today-rate">
+        <span class="num" id="todayRate">—</span>
+        <span class="of" id="todayOf">—</span>
+      </div>
+      <div class="today-meta" id="todayMeta"></div>
+      <p class="today-note" id="todayNote"></p>
+    </section>
+
+    <!-- 简要 / 详细 视图切换 -->
+    <div class="view-toggle reveal" style="--d: 0.08s" role="tablist">
+      <button id="btnCompact" class="active" role="tab">简要</button>
+      <button id="btnDetail" role="tab">详细</button>
+    </div>
+
+    <!-- KPI -->
+    <section class="kpi-grid reveal" style="--d: 0.14s" id="kpis"></section>
+
+    <!-- 座位分布（两种视图都显示，接龙位置数据） -->
+    <section class="card reveal" style="--d: 0.2s">
+      <h3><span class="deco green"></span>座位分布 · 线代早八接龙<small>SEAT MAP</small></h3>
+      <div class="seatmap" id="seatmap"></div>
+    </section>
+
+    <!-- 出勤率趋势 -->
+    <section class="card chart-wrap reveal" style="--d: 0.26s">
+      <h3><span class="deco gold"></span>出勤率趋势<small id="lineNote">近 30 场</small></h3>
+      <canvas id="lineChart" class="chart"></canvas>
+      <div id="lineTip" class="chart-tip"></div>
+    </section>
+
+    <!-- 详细视图：更多图表 -->
+    <div class="detail-only">
+      <div class="chart-grid" style="margin-top: 18px">
+        <section class="card chart-wrap">
+          <h3><span class="deco blue"></span>签到状态分布<small>STATUS</small></h3>
+          <canvas id="donutChart" class="chart-sm"></canvas>
+          <div class="legend" id="donutLegend"></div>
+        </section>
+        <section class="card chart-wrap">
+          <h3><span class="deco red"></span>每周出勤人次<small>WEEKLY</small></h3>
+          <canvas id="barChart" class="chart-sm"></canvas>
+        </section>
+      </div>
+
+      <section class="card">
+        <h3><span class="deco green"></span>出勤热力图 · 周 × 星期<small>颜色越绿越高</small></h3>
+        <div class="hm-grid" id="heatmapGrid"></div>
+        <div class="hm-foot"><span>低</span><div class="scale"></div><span>高</span></div>
+      </section>
+
+      <div class="duo-grid duo-wrap">
+        <section class="card">
+          <h3><span class="deco red"></span>需要关注<small>ALERTS</small></h3>
+          <div id="alerts"></div>
+        </section>
+        <section class="card">
+          <h3><span class="deco gold"></span>执行摘要<small>SUMMARY</small></h3>
+          <p id="summaryText" style="font-size: 13px; color: var(--ink-2)"></p>
+        </section>
+      </div>
+    </div>
+
+    <!-- 排行榜（简要模式只显示 3 列） -->
+    <section class="card reveal" style="--d: 0.32s">
+      <h3><span class="deco blue"></span>同学签到榜<small>点表头可排序</small></h3>
+      <div class="table-scroll">
+        <table class="rank-table" id="rankTable">
+          <thead>
+            <tr>
+              <th data-key="checkins" data-label="#">#</th>
+              <th data-key="name" data-label="姓名">姓名</th>
+              <th data-key="rate" data-label="出勤率">出勤率</th>
+              <th class="detail-only" data-key="id" data-label="学号">学号</th>
+              <th class="detail-only" data-key="checkins" data-label="签到">签到</th>
+              <th class="detail-only" data-key="late" data-label="迟到">迟到</th>
+              <th class="detail-only" data-key="streak" data-label="连续">连续</th>
+              <th data-key="status" data-label="状态">状态</th>
+            </tr>
+          </thead>
+          <tbody id="rankBody"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- 数据导入导出 -->
+    <section class="io reveal" style="--d: 0.38s">
+      <span class="io-label">数据通道 · 完全离线</span>
+      <button class="btn" id="btnExport">导出汇总 CSV</button>
+      <label class="btn ghost file-btn">
+        导入场次 CSV
+        <input type="file" id="fileImport" accept=".csv" />
+      </label>
+      <button class="btn gold" id="btnReroll">换一组演示数据</button>
+      <span class="io-msg" id="ioMsg"></span>
+    </section>
+
+    <footer>
+      课堂签到小助手 · 纯前端离线模板，数据不出本机<br />
+      背景会随一天中的时间变化 · 愿你早八不迟到
+    </footer>
+  </main>
+
+  <script src="src/js/custom_data.js"></script>
+  <script src="src/js/data.js"></script>
+  <script src="src/js/charts.js"></script>
+  <script src="src/js/app.js"></script>
+</body>
+</html>
