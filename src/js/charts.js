@@ -15,9 +15,14 @@ const CHART_COLORS = {
   amber: "#f4a83d",  // 暖阳金（迟到/提醒）
   red: "#e76f51",    // 珊瑚红（缺勤/预警）
   magenta: "#7b93c9",// 雾蓝（早退）
-  grid: "rgba(30, 58, 82, 0.08)",
-  tick: "#9db3c6",
 };
+
+
+// 主题感知：读取画布所在卡片作用域的 CSS 变量（日间深墨蓝 / 夜间奶油白）
+function themeVar(cv, name, fallback) {
+  const v = getComputedStyle(cv).getPropertyValue(name).trim();
+  return v || fallback;
+}
 
 const CHART_FONT = '"HarmonyOS Sans SC", "PingFang SC", "Microsoft YaHei", sans-serif';
 
@@ -64,9 +69,9 @@ function lineChart(cv, tipEl, points) {
     ctx.clearRect(0, 0, w, h);
 
     // 网格 + Y 轴刻度（0/25/50/75/100%）
-    ctx.strokeStyle = CHART_COLORS.grid;
+    ctx.strokeStyle = themeVar(cv, "--chart-grid", "rgba(128,128,128,0.2)");
     ctx.lineWidth = 1;
-    ctx.fillStyle = CHART_COLORS.tick;
+    ctx.fillStyle = themeVar(cv, "--chart-tick", "#888");
     ctx.font = `9px ${CHART_FONT}`;
     ctx.textAlign = "right";
     const ticks = [0, 25, 50, 75, 100];
@@ -238,18 +243,18 @@ function donutChart(cv, segments, centerLabel) {
       ctx.arc(m.cx, m.cy, m.R + expand + 1, angle, angle + 0.012);
       ctx.arc(m.cx, m.cy, m.ir - 1, angle + 0.012, angle, true);
       ctx.closePath();
-      ctx.fillStyle = "#fffdf7";
+      ctx.fillStyle = themeVar(cv, "--ink-3", "#bbb");
       ctx.fill();
       angle += sweep;
     });
 
     // 中心文本
     ctx.textAlign = "center";
-    ctx.fillStyle = hoverIdx >= 0 ? segments[hoverIdx].color : "#3a352c";
+    ctx.fillStyle = hoverIdx >= 0 ? segments[hoverIdx].color : themeVar(cv, "--ink", "#101c2e");
     ctx.font = `800 24px ${CHART_FONT}`;
     const big = hoverIdx >= 0 ? String(segments[hoverIdx].value) : String(total);
     ctx.fillText(big, m.cx, m.cy - 2);
-    ctx.fillStyle = "#b0a692";
+    ctx.fillStyle = themeVar(cv, "--ink-2", "#666");
     ctx.font = `10px ${CHART_FONT}`;
     ctx.fillText(hoverIdx >= 0 ? segments[hoverIdx].label : centerLabel, m.cx, m.cy + 17);
   }
@@ -304,8 +309,8 @@ function barChart(cv, bars) {
     const max = Math.max(...bars.map((b) => b.value)) * 1.1;
 
     // 网格
-    ctx.strokeStyle = CHART_COLORS.grid;
-    ctx.fillStyle = CHART_COLORS.tick;
+    ctx.strokeStyle = themeVar(cv, "--chart-grid", "rgba(128,128,128,0.2)");
+    ctx.fillStyle = themeVar(cv, "--chart-tick", "#888");
     ctx.font = `9px ${CHART_FONT}`;
     ctx.textAlign = "right";
     for (let i = 0; i <= 4; i++) {
@@ -332,11 +337,11 @@ function barChart(cv, bars) {
       ctx.fillStyle = b.color;
       ctx.fillRect(x, y, bw, 2);
       // 标签
-      ctx.fillStyle = CHART_COLORS.tick;
+      ctx.fillStyle = themeVar(cv, "--chart-tick", "#888");
       ctx.textAlign = "center";
       ctx.fillText(b.label, x + bw / 2, h - 8);
       // 数值
-      ctx.fillStyle = "#3a352c";
+      ctx.fillStyle = themeVar(cv, "--ink", "#101c2e");
       ctx.font = `700 10px ${CHART_FONT}`;
       ctx.fillText(b.value, x + bw / 2, y - 5);
     });

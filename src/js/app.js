@@ -19,6 +19,33 @@ const THEMES = [
   { from: 0, to: 5, sky: ["#0e2238", "#2c4a70", "#93aacb"], greet: "夜深了" },
 ];
 
+/* 玻璃主题：自动（随时间）/ 浅色 / 深色 手动切换 */
+const GLASS_KEY = "glassThemeOverride";
+let glassOverride = localStorage.getItem(GLASS_KEY) || "auto";
+function applyGlassTheme() {
+  const h = new Date().getHours();
+  const autoNight = h >= 20 || h < 5;
+  const night = glassOverride === "auto" ? autoNight : glassOverride === "dark";
+  document.body.classList.toggle("night", night);
+}
+function bindGlassSwitch() {
+  const box = document.getElementById("glassSwitch");
+  if (!box) return;
+  const sync = () =>
+    box.querySelectorAll("button").forEach((b) =>
+      b.classList.toggle("active", b.dataset.glass === glassOverride));
+  sync();
+  box.querySelectorAll("button").forEach((b) => {
+    b.addEventListener("click", () => {
+      glassOverride = b.dataset.glass;
+      localStorage.setItem(GLASS_KEY, glassOverride);
+      applyGlassTheme();
+      sync();
+      renderAll(DATA); // 图表文字颜色随主题重绘
+    });
+  });
+}
+
 function applyTimeTheme() {
   const now = new Date();
   const h = now.getHours();
@@ -27,7 +54,7 @@ function applyTimeTheme() {
   root.style.setProperty("--sky-1", theme.sky[0]);
   root.style.setProperty("--sky-2", theme.sky[1]);
   root.style.setProperty("--sky-3", theme.sky[2]);
-  if (h >= 20 || h < 5) document.body.classList.add("night");
+  applyGlassTheme();
 
   const week = ["周日", "周一", "周二", "周三", "周四", "周五", "周六"][now.getDay()];
   document.getElementById("greeting").innerHTML =
@@ -557,6 +584,7 @@ function boot() {
   applyTimeTheme();
   buildSkyDecor();
   bindWeather();
+  bindGlassSwitch();
   bindViewToggle();
   bindRankSort(DATA);
 
