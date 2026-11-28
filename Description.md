@@ -84,3 +84,15 @@
 
 1. **玻璃主题手动切换**：天气开关下方新增"玻璃"开关（自动 / 浅色 / 深色），自动模式仍随时间（20:00–5:00 夜间），浅色/深色为手动覆盖。选择持久化到 `localStorage`，刷新不丢。
 2. **切换即时重绘**：切换时调用 `renderAll(DATA)`，Canvas 图表文字颜色跟随主题即时更新。
+
+### 2026-11-27（第十一轮）
+
+1. **可发布版**：根目录新增 `release/`，为清空数据的干净模板——不含名单、场次、归档与文档，只含页面（HTML/CSS/JS）、61 号楼素材、server.js 与空 `custom_data.js` 占位。
+2. **空数据状态**：`release` 版 `data.js` 返回空数据集；`app.js` 新增守卫——无场次时今日大卡显示"暂无签到数据"引导文案，其余区块（KPI/图表/座位图/榜单/演示按钮）隐藏，只保留导入通道；已实测无 JS 报错。
+3. **主仓库数据保留**：开发目录仍保留 28 人演示数据用于预览，清空只作用于 release 副本。
+
+### 2026-11-27（第十二轮）
+
+1. **release 内置 Build_Skills**：五个技能（collect_data / fill_template / excel_interface / export_excel / roast_user）随 release 分发。
+2. **fill_template 重写适配空模板**：手工通道改为直接在 `src/js/custom_data.js` 手写 `CUSTOM_DATA` 对象（含完整骨架示例、座位接龙解析规则、自检清单），不再依赖旧版 `data.js` 里的数组。
+3. **excel_interface 完善**：附 `example.csv` 示例可直接试跑；转换脚本与页面端到端验证通过（example.csv → custom_data.js → 页面显示"最近一场 89.3%"，零报错）；恢复空模板文案统一。
