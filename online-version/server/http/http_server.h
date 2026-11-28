@@ -1,0 +1,43 @@
+#pragma once
+
+#include "http_types.h"
+#include "router.h"
+#include "static_files.h"
+
+#include <QObject>
+#include <QString>
+
+class QTcpServer;
+class QTcpSocket;
+
+namespace ov {
+
+/// 极简 HTTP/1.1 服务器（Qt 本环境未提供 QHttpServer 模块，故基于 QTcpServer 手写）。
+/// 约定：一个连接处理一个请求后关闭（响应带 Connection: close）；API 路由优先，未命中再走静态文件。
+class HttpServer : public QObject {
+    Q_OBJECT
+public:
+    HttpServer(Router *router, StaticFileServer *staticFiles, QObject *parent = nullptr);
+    ~HttpServer() override;
+
+    /// host 支持 "0.0.0.0" / "127.0.0.1" / "::" 等；port 为 0 时由系统分配。
+    bool listen(const QString &host, quint16 port, QString *errorMessage = nullptr);
+    quint16 port() const;
+    bool isListening() const;
+
+    /// 请求体上限（超过返回 413），默认 1 MiB。
+    void setMaxBodyBytes(qint64 bytes);
+
+private slots:
+    void onNewConnection();
+
+private:
+    void handleConnection(QTcpSocket *socket);
+
+    Router *m_router = nullptr;
+    StaticFileServer *m_staticFiles = nullptr;
+    QTcpServer *m_server = nullptr;
+    qint64 m_maxBodyBytes = 1024 * 1024;
+};
+
+} // namespace ov

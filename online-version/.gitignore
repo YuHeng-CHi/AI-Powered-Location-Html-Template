@@ -1,0 +1,19 @@
+# 构建产物
+build/
+build-*/
+out/
+
+# 运行时数据库（首次启动自动创建并写入种子数据）
+data/*.db
+data/*.db-shm
+data/*.db-wal
+data/*.sqlite
+data/*.sqlite3
+
+# IDE / 临时
+.vs/
+.vscode/
+*.user
+*.ips
+*.pdb
+*.ilk

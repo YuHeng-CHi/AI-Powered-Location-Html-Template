@@ -61,7 +61,8 @@ function main() {
     if (!t || t <= 0 || !Number.isInteger(t)) { errors.push(`第 ${i + 1} 行：应到人数「${total}」不是正整数`); continue; }
     if (Number.isNaN(p)) { errors.push(`第 ${i + 1} 行：实到人数「${present}」不是数字`); continue; }
     if (p > t) errors.push(`第 ${i + 1} 行（${date}）：实到 ${p} 人超过应到 ${t} 人`);
-    if (p + lt + er + ab + lv > t) errors.push(`第 ${i + 1} 行（${date}）：实到+迟到+早退+缺勤+请假=${p + lt + er + ab + lv}，超过应到 ${t}`);
+    // 加和必须严格等于应到（迟到/早退/缺勤/请假都是"未正常到场"的细分，不能互相矛盾）
+    if (p + lt + er + ab + lv !== t) errors.push(`第 ${i + 1} 行（${date}）：实到+迟到+早退+缺勤+请假=${p + lt + er + ab + lv}，不等于应到 ${t}（差 ${t - (p + lt + er + ab + lv)} 人）`);
     if ([lt, er, ab, lv].some((v) => v < 0 || !Number.isInteger(v))) errors.push(`第 ${i + 1} 行（${date}）：存在负数或非整数人数`);
     if (seenDates.has(date + course)) warnings.push(`第 ${i + 1} 行：「${date} ${course}」与之前场次重复`);
     seenDates.add(date + course);
@@ -69,8 +70,8 @@ function main() {
       date, course, total: t, present: p,
       late: lt, early: er, absent: ab, leave: lv,
       rate: +(p / t * 100).toFixed(1),
-      weekday: sessions.length % 5,
-      avgTime: "07:52",
+      // 注意：CSV 不含"星期/平均到课时间"，页面也不消费这两个字段，
+      // 因此不再伪造 weekday / avgTime，避免假数据流入下游。
     });
   }
   if (!sessions.length) errors.push("场次段没有任何有效数据行");
@@ -120,7 +121,8 @@ function main() {
     path.join(__dirname, "..", "..", "..", "src", "js", "custom_data.js");
   const banner =
     "/* 由 Build_Skills/excel_interface 生成 · " + new Date().toISOString() + "\n" +
-    "   删除或重命名本文件即可恢复演示数据 */\n";
+    "   本文件含真实数据时请勿提交到公开仓库。\n" +
+    "   要恢复演示数据：清空本文件（只保留注释）或删除本文件 */\n";
   fs.writeFileSync(out, banner + "const CUSTOM_DATA = " + JSON.stringify(dataset, null, 2) + ";\n", "utf-8");
   console.log(`✓ 已生成 ${out}`);
   console.log(`  场次 ${sessions.length} 条 · 学生 ${students.length} 名`);

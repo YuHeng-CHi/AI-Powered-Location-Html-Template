@@ -126,8 +126,8 @@ function generateDataset(seed) {
   const students = ROSTER_NAMES.map((name, i) => {
     const r = rnd();
     let rate;
-    if (i === 6 || i === 18) rate = 0.52 + rnd() * 0.1; // 连续缺勤预警对象
-    else if (i === 12 || i === 23) rate = 0.74 + rnd() * 0.08; // 迟到常客
+    if (i === 6 || i === 18) rate = 0.52 + rnd() * 0.1; // 出勤率偏低（演示用的预警对象）
+    else if (i === 12 || i === 23) rate = 0.74 + rnd() * 0.08; // 出勤率略低 + 迟到偏多（演示对象）
     else rate = 0.86 + r * 0.14;
     rate = Math.min(1, rate);
 

@@ -1,0 +1,205 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#1667c2" />
+  <meta name="description" content="课堂签到小助手 · 联网版登录页：登录后查看签到汇总、出勤趋势与座位接龙。" />
+  <title>课堂签到小助手 · 登录</title>
+  <link rel="stylesheet" href="src/css/style.css" />
+  <link rel="stylesheet" href="src/css/building.css" />
+  <link rel="stylesheet" href="src/css/online.css" />
+  <link rel="stylesheet" href="src/css/login.css" />
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect x='2' y='2' width='12' height='12' rx='4' fill='%23f0b429'/%3E%3C/svg%3E" />
+</head>
+<body class="auth-page">
+
+  <!-- 天气天空层：晴/阴/雨/雪四套 CSS 渐变交叉淡入（fixed，不拦截点击） -->
+  <div id="bgScenes" aria-hidden="true">
+    <div class="bg-scene" data-wx="sunny"></div>
+    <div class="bg-scene" data-wx="cloudy"></div>
+    <div class="bg-scene" data-wx="rain"></div>
+    <div class="bg-scene" data-wx="snow"></div>
+  </div>
+
+  <!-- 底部楼体：纯 CSS 矢量重绘（src/css/building.css，无位图，任意分辨率无损） -->
+  <div id="buildingImg" class="building-scene" aria-hidden="true"></div>
+
+  <!-- 天气特效画布：雨/雪物理粒子层（fixed 覆盖层，不拦截点击） -->
+  <canvas id="weatherFx"></canvas>
+
+  <div class="auth-shell">
+    <!-- 天空区：时段问候语 + 天气/玻璃切换（与 index 一致的 hero 氛围元素） -->
+    <header class="hero auth-hero" id="hero">
+      <div class="sky-orb" id="skyOrb"></div>
+      <div class="cloud c1"></div>
+      <div class="cloud c2"></div>
+      <div class="cloud c3"></div>
+      <div id="skyDecor"></div>
+
+      <div class="auth-hero-inner">
+        <div class="auth-hero-text">
+          <p class="greeting" id="greeting">早上好，早八人</p>
+        </div>
+        <div class="auth-switches">
+          <div class="wx-switch" id="wxSwitch" role="group" aria-label="天气切换">
+            <span class="wx-label">天气</span>
+            <button type="button" data-wx="auto" class="active">自动</button>
+            <button type="button" data-wx="sunny">晴</button>
+            <button type="button" data-wx="cloudy">阴</button>
+            <button type="button" data-wx="rain">雨</button>
+            <button type="button" data-wx="snow">雪</button>
+          </div>
+          <div class="wx-switch" id="glassSwitch" role="group" aria-label="玻璃主题切换">
+            <span class="wx-label">玻璃</span>
+            <button type="button" data-glass="auto" class="active">自动</button>
+            <button type="button" data-glass="light">浅色</button>
+            <button type="button" data-glass="dark">深色</button>
+          </div>
+        </div>
+      </div>
+    </header>
+
+    <main class="auth-main">
+      <div class="auth-grid">
+        <!-- 左栏品牌叙事：仅桌面两栏布局显示 -->
+        <section class="auth-brand reveal" style="--d: 0s">
+          <span class="auth-badge">
+            <i class="brand-mark" aria-hidden="true">校</i>
+            哈尔滨 · 61 号楼 · 早八线代班
+          </span>
+          <h1 class="auth-title">让每一次早八<br />都有迹可循</h1>
+          <p class="auth-lede">
+            签到汇总、出勤趋势、座位接龙<br />
+            一个页面看完这学期的课堂状态。
+          </p>
+          <div class="auth-metrics">
+            <div class="auth-metric"><b>28</b><span>名同学</span></div>
+            <div class="auth-metric"><b>30</b><span>场签到</span></div>
+            <div class="auth-metric"><b>89.3%</b><span>最新出勤率</span></div>
+          </div>
+          <p class="auth-brand-note">
+            <span class="online-dot" aria-hidden="true"></span>
+            四时天空随真实天气切换 · 数据同步自校园服务器
+          </p>
+        </section>
+
+        <!-- 右栏登录卡片 -->
+        <section class="auth-card glass-panel reveal" style="--d: 0.08s" aria-labelledby="loginTitle">
+          <span class="auth-fold" aria-hidden="true"></span>
+
+          <div class="auth-card-head">
+            <span class="auth-logo" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="26" height="26" fill="none">
+                <rect x="2.6" y="5" width="18.8" height="14" rx="3.2" stroke="currentColor" stroke-width="1.9" />
+                <circle cx="8.6" cy="10.8" r="2.2" fill="currentColor" />
+                <path d="M5.1 16.4c.6-1.7 2-2.6 3.5-2.6s2.9.9 3.5 2.6" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" />
+                <path d="M15 10.2h4.1M15 13.4h3" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" />
+              </svg>
+            </span>
+            <h2 class="auth-card-title" id="loginTitle">登录课堂签到小助手</h2>
+            <p class="auth-card-sub">早八线代班 · 王老师 · 联网版</p>
+          </div>
+
+          <form id="loginForm" novalidate>
+            <div class="ov-field">
+              <label for="username">用户名</label>
+              <div class="ov-input-wrap">
+                <input
+                  class="ov-input"
+                  id="username"
+                  name="username"
+                  type="text"
+                  autocomplete="username"
+                  autocapitalize="off"
+                  autocorrect="off"
+                  spellcheck="false"
+                  inputmode="text"
+                  placeholder="请输入用户名"
+                  maxlength="64"
+                  required
+                />
+              </div>
+            </div>
+
+            <div class="ov-field">
+              <label for="password">密码</label>
+              <div class="ov-input-wrap">
+                <input
+                  class="ov-input has-toggle"
+                  id="password"
+                  name="password"
+                  type="password"
+                  autocomplete="current-password"
+                  placeholder="请输入密码"
+                  maxlength="128"
+                  enterkeyhint="go"
+                  required
+                />
+                <button class="auth-pw-toggle" id="pwToggle" type="button" aria-label="显示密码" aria-pressed="false" title="显示密码">
+                  <svg class="eye" viewBox="0 0 24 24" width="20" height="20" fill="none" aria-hidden="true">
+                    <path d="M2.5 12S6 5.8 12 5.8 21.5 12 21.5 12 18 18.2 12 18.2 2.5 12 2.5 12Z" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" />
+                    <circle cx="12" cy="12" r="2.9" stroke="currentColor" stroke-width="1.7" />
+                  </svg>
+                  <svg class="eye-off" viewBox="0 0 24 24" width="20" height="20" fill="none" aria-hidden="true">
+                    <path d="M2.5 12S6 5.8 12 5.8 21.5 12 21.5 12 18 18.2 12 18.2 2.5 12 2.5 12Z" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" />
+                    <circle cx="12" cy="12" r="2.9" stroke="currentColor" stroke-width="1.7" />
+                    <path d="M4 20 20 4" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" />
+                  </svg>
+                </button>
+              </div>
+            </div>
+
+            <div class="auth-row">
+              <label class="auth-remember" for="remember">
+                <input type="checkbox" id="remember" name="remember" />
+                <span>记住我 <em>7 天内免登录</em></span>
+              </label>
+              <span class="auth-hint">演示环境</span>
+            </div>
+
+            <p class="ov-field-err auth-error" id="loginError" role="alert" aria-live="polite"></p>
+
+            <button class="auth-submit" id="btnLogin" type="submit">
+              <span class="auth-spinner" id="btnLoginSpinner" aria-hidden="true"></span>
+              <span class="auth-submit-text" id="btnLoginText">登 录</span>
+            </button>
+          </form>
+
+          <div class="auth-demo">
+            <p class="auth-demo-title">
+              <span class="online-dot" aria-hidden="true"></span>
+              演示环境 · 可直接使用以下账号
+            </p>
+            <div class="auth-demo-list">
+              <button type="button" class="auth-demo-item" data-user="teacher" data-pass="Class@2026">
+                <span class="auth-demo-role">教师</span>
+                <b>teacher</b>
+                <span class="auth-demo-pass">/ Class@2026</span>
+                <span class="auth-demo-fill">填入</span>
+              </button>
+              <button type="button" class="auth-demo-item" data-user="admin" data-pass="Admin@2026">
+                <span class="auth-demo-role">管理员</span>
+                <b>admin</b>
+                <span class="auth-demo-pass">/ Admin@2026</span>
+                <span class="auth-demo-fill">填入</span>
+              </button>
+            </div>
+          </div>
+
+          <p class="auth-card-foot">联网版 v1.0.0 · 数据仅存于校园服务器</p>
+        </section>
+      </div>
+    </main>
+
+    <footer class="auth-footer">
+      <p>课堂签到小助手 · 联网版 · 数据不出校园</p>
+      <p class="auth-footer-dim">背景随天气与时段变化 · 愿你早八不迟到</p>
+    </footer>
+  </div>
+
+  <script src="src/js/sky.js"></script>
+  <script src="src/js/api.js"></script>
+  <script src="src/js/login.js"></script>
+</body>
+</html>

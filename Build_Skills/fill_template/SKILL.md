@@ -44,3 +44,4 @@
 ## 快通道：有 CSV 时
 
 如果用户的数据已经是表格，走 `excel_interface` 技能：一条命令把 CSV 转成 `src/js/custom_data.js`，页面自动加载，连 `data.js` 都不用改。
+`src/js/custom_data.js` 默认有一个空占位文件（避免页面 404）；生成真实数据后不要提交到公开仓库，要回退演示数据就清空它。

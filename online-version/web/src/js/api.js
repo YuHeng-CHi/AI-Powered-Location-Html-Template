@@ -1,0 +1,200 @@
+/* ============================================================
+   api.js · 联网版前端 API 客户端（登录态 / 会话 / 报告数据）
+   全局对象：window.OV.api
+   - token 优先 localStorage（勾选"记住我"），否则 sessionStorage
+   - 401 统一清理本地会话并通知订阅者
+   - 业务错误抛出 ApiError（含 status / code / message）
+   ============================================================ */
+(function () {
+  "use strict";
+
+  const TOKEN_KEY = "ov.token";
+  const USER_KEY = "ov.user";
+  const LOGIN_PAGE = "login.html";
+
+  class ApiError extends Error {
+    constructor(message, status, code) {
+      super(message || "请求失败");
+      this.name = "ApiError";
+      this.status = status || 0;
+      this.code = code || "";
+    }
+  }
+
+  function safeGet(storage, key) {
+    try { return storage.getItem(key); } catch (err) { return null; }
+  }
+  function safeSet(storage, key, value) {
+    try { storage.setItem(key, value); return true; } catch (err) { return false; }
+  }
+  function safeRemove(storage, key) {
+    try { storage.removeItem(key); } catch (err) { /* 忽略 */ }
+  }
+
+  function getToken() {
+    return safeGet(window.localStorage, TOKEN_KEY) || safeGet(window.sessionStorage, TOKEN_KEY) || null;
+  }
+
+  function getUser() {
+    const raw = safeGet(window.localStorage, USER_KEY) || safeGet(window.sessionStorage, USER_KEY);
+    if (!raw) return null;
+    try { return JSON.parse(raw); } catch (err) { return null; }
+  }
+
+  function isRemembered() {
+    return !!(safeGet(window.localStorage, TOKEN_KEY) || safeGet(window.localStorage, USER_KEY));
+  }
+
+  function setSession(token, user, remember) {
+    clearSession();
+    const storage = remember ? window.localStorage : window.sessionStorage;
+    safeSet(storage, TOKEN_KEY, token);
+    if (user) safeSet(storage, USER_KEY, JSON.stringify(user));
+  }
+
+  function clearSession() {
+    [window.localStorage, window.sessionStorage].forEach((storage) => {
+      safeRemove(storage, TOKEN_KEY);
+      safeRemove(storage, USER_KEY);
+    });
+  }
+
+  const unauthorizedListeners = [];
+  function onUnauthorized(callback) {
+    if (typeof callback === "function") unauthorizedListeners.push(callback);
+  }
+  function notifyUnauthorized() {
+    unauthorizedListeners.forEach((callback) => {
+      try { callback(); } catch (err) { console.error("[OV] unauthorized listener error", err); }
+    });
+  }
+
+  function redirectToLogin(next) {
+    const safeNext = next === "index.html" || next === "login.html" ? next : "index.html";
+    if (window.location.pathname.endsWith("/" + LOGIN_PAGE)) return;
+    window.location.replace(LOGIN_PAGE + "?next=" + encodeURIComponent(safeNext));
+  }
+
+  async function request(path, options) {
+    const opts = options || {};
+    const headers = Object.assign({ Accept: "application/json" }, opts.headers || {});
+    let body;
+    if (opts.body !== undefined) {
+      headers["Content-Type"] = "application/json; charset=utf-8";
+      body = JSON.stringify(opts.body);
+    }
+    if (opts.auth !== false) {
+      const token = getToken();
+      if (token) headers.Authorization = "Bearer " + token;
+    }
+
+    let response;
+    try {
+      response = await fetch(path, {
+        method: opts.method || "GET",
+        headers,
+        body,
+        cache: "no-store",
+        credentials: "same-origin",
+      });
+    } catch (err) {
+      throw new ApiError("无法连接服务器，请确认后端已启动", 0, "network_error");
+    }
+
+    const text = await response.text();
+    let data = null;
+    if (text) {
+      try { data = JSON.parse(text); } catch (err) { data = null; }
+    }
+
+    if (response.status === 401 && opts.handleUnauthorized !== false) {
+      clearSession();
+      notifyUnauthorized();
+    }
+
+    if (!response.ok) {
+      const message = (data && data.message) || "请求失败（HTTP " + response.status + "）";
+      throw new ApiError(message, response.status, (data && data.error) || "");
+    }
+    return data;
+  }
+
+  async function login(username, password, remember) {
+    const data = await request("/api/auth/login", {
+      method: "POST",
+      auth: false,
+      handleUnauthorized: false,
+      body: {
+        username: String(username || "").trim(),
+        password: String(password || ""),
+        remember: !!remember,
+      },
+    });
+    if (!data || !data.token || !data.user) {
+      throw new ApiError("服务器返回的登录数据异常", 500, "bad_response");
+    }
+    setSession(data.token, data.user, !!remember);
+    return data;
+  }
+
+  async function me(options) {
+    const opts = options || {};
+    const data = await request("/api/auth/me", {
+      handleUnauthorized: opts.handleUnauthorized !== false,
+    });
+    if (!data || !data.user) throw new ApiError("服务器返回的用户数据异常", 500, "bad_response");
+    const storage = isRemembered() ? window.localStorage : window.sessionStorage;
+    safeSet(storage, USER_KEY, JSON.stringify(data.user));
+    return data.user;
+  }
+
+  async function logout() {
+    try {
+      if (getToken()) {
+        await request("/api/auth/logout", { method: "POST", handleUnauthorized: false });
+      }
+    } catch (err) {
+      // 网络失败或 token 已失效都允许退出：本地会话必须清掉
+    } finally {
+      clearSession();
+    }
+  }
+
+  async function requireAuth() {
+    if (!getToken()) {
+      redirectToLogin("index.html");
+      throw new ApiError("未登录，正在跳转登录页", 401, "unauthorized");
+    }
+    try {
+      return await me({ handleUnauthorized: false });
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 401) {
+        clearSession();
+        redirectToLogin("index.html");
+      }
+      throw err;
+    }
+  }
+
+  const api = {
+    ApiError,
+    getToken,
+    getUser,
+    setSession,
+    clearSession,
+    request,
+    login,
+    me,
+    logout,
+    requireAuth,
+    redirectToLogin,
+    onUnauthorized,
+    health: () => request("/api/health", { auth: false }),
+    report: () => request("/api/report"),
+    sessions: (limit) => request("/api/report/sessions?limit=" + encodeURIComponent(limit || 30)),
+    students: (limit) => request("/api/report/students?limit=" + encodeURIComponent(limit || 28)),
+  };
+
+  window.OV = window.OV || {};
+  window.OV.api = api;
+})();

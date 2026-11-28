@@ -1,6 +1,6 @@
 /* ============================================================
-   课堂签到汇总统计报告系统 · 校园轻快主题
-   手机优先 / 暖金秋色 / 随时间变化的天空背景
+   课堂签到汇总统计报告系统 · 深海蓝校园主题
+   手机优先 / 时段天空渐变 / 昼夜两套液态玻璃 / 天气物理场景
    ============================================================ */
 
 :root {
@@ -15,17 +15,12 @@
   --leaf-deep: #1f7a6e;
   --sky: #5aa9e6;          /* 晴空蓝 */
   --vermilion: #e76f51;    /* 珊瑚红（预警） */
-  --brown: #b08968;
   --radius: 18px;
   --shadow: 0 2px 10px rgba(23, 68, 110, 0.08), 0 12px 32px rgba(23, 68, 110, 0.08);
   --font: "HarmonyOS Sans SC", "MiSans", "PingFang SC", "Microsoft YaHei", "Segoe UI", sans-serif;
-  /* 天空背景变量（JS 按时段覆盖） */
-  --sky-1: #a8d4f0;
-  --sky-2: #e3f1fb;
-  --sky-3: #eaf7ff;
 }
 
-/* 天气场景背景层：四张实景底图交叉淡入 */
+/* 天气天空层：四套 CSS 渐变交叉淡入（不是图片，四层叠加只切换透明度） */
 #bgScenes {
   position: fixed;
   inset: 0;
@@ -69,6 +64,15 @@ body.night #bgScenes { filter: brightness(0.52) saturate(0.85); }
 }
 body.night #buildingImg { filter: brightness(0.58) saturate(0.9); }
 
+/* 楼体背景：CSS 引用矢量 SVG（VTracer 矢量化 61 号楼，无位图；几何与 sky.js 碰撞面一致 3:1） */
+#buildingImg.building-scene {
+  aspect-ratio: 3 / 1;
+  background-image: url("../../assets/building_corner.svg");
+  background-repeat: no-repeat;
+  background-position: center bottom;
+  background-size: 100% 100%;
+}
+
 /* 夜间液态玻璃：深色底 + 奶油白文字 */
 body.night .card,
 body.night .today-card,
@@ -100,6 +104,7 @@ body.night .kpi {
 /* 天气切换 */
 .wx-switch {
   display: flex;
+  flex-wrap: wrap;   /* 320px 小屏 + "自动·晴" 文案变长时允许换行，避免横向溢出 */
   align-items: center;
   gap: 6px;
   margin-top: 16px;
@@ -561,6 +566,12 @@ body.compact .detail-only { display: none !important; }
 .chart-tip .t-date { font-weight: 800; margin-bottom: 4px; color: var(--leaf-deep); }
 .chart-tip .t-row { display: flex; justify-content: space-between; gap: 14px; color: var(--ink-2); }
 .chart-tip .t-row b { color: var(--ink); }
+/* 夜间：tooltip 必须跟深色玻璃一致，否则浅底浅字看不见 */
+body.night .chart-tip {
+  background: rgba(8, 13, 22, 0.96);
+  border-color: rgba(236, 246, 255, 0.18);
+}
+body.night .chart-tip .t-date { color: #8fd0b3; }
 .card.chart-wrap { position: relative; }
 
 .legend { display: flex; flex-wrap: wrap; gap: 8px 16px; margin-top: 12px; justify-content: center; }

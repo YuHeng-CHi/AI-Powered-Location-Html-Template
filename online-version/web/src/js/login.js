@@ -1,0 +1,354 @@
+/* ============================================================
+   login.js · 登录页交互
+   - 时段问候 / 天气场景切换 / 液态玻璃切换（与 index 同一套 key 逻辑）
+   - 登录表单：校验、加载态、密码可见、记住我、演示账号、错误提示
+   - 已登录（本地 token 有效）自动跳转 index.html
+   依赖：sky.js（window.WeatherFX）、api.js（window.OV.api）
+   ============================================================ */
+
+"use strict";
+
+(function () {
+  const GLASS_KEY = "glassThemeOverride";
+  const TOKEN_KEY = "ov.token";
+  const NEXT_PAGES = ["index.html"];
+  const CLASS_LABEL = "早八线代班";
+  const NETWORK_ERROR = "无法连接服务器，请确认后端已启动";
+
+  /* 时段主题：只影响问候语与夜间玻璃（与 app.js 保持一致） */
+  const THEMES = [
+    { from: 5, to: 8, greet: "早上好，早八人" },
+    { from: 8, to: 12, greet: "上午好" },
+    { from: 12, to: 14, greet: "中午好" },
+    { from: 14, to: 18, greet: "下午好" },
+    { from: 18, to: 20, greet: "傍晚好" },
+    { from: 20, to: 29, greet: "晚上好，早点休息" },
+    { from: 0, to: 5, greet: "夜深了" },
+  ];
+  const WX_POOL = ["sunny", "cloudy", "rain", "snow"];
+  const WX_NAMES = { sunny: "晴", cloudy: "阴", rain: "雨", snow: "雪" };
+
+  let glassOverride = "auto";
+  let wxEngine = null;
+  let submitting = false;
+  let errorVisible = false;
+
+  function byId(id) {
+    return document.getElementById(id);
+  }
+  function getApi() {
+    return (window.OV && window.OV.api) || null;
+  }
+
+  /* ---------------- 液态玻璃主题（localStorage key 与 index 相同） ---------------- */
+  try {
+    const saved = window.localStorage.getItem(GLASS_KEY);
+    if (saved) glassOverride = saved;
+  } catch (err) {
+    /* 隐私模式 / 禁用站点存储：用默认值 */
+  }
+  if (!["auto", "light", "dark"].includes(glassOverride)) glassOverride = "auto";
+
+  function applyGlassTheme() {
+    const hour = new Date().getHours();
+    const autoNight = hour >= 20 || hour < 5;
+    const night = glassOverride === "auto" ? autoNight : glassOverride === "dark";
+    document.body.classList.toggle("night", night);
+  }
+
+  function bindGlassSwitch() {
+    const box = byId("glassSwitch");
+    if (!box) return;
+    const sync = () => {
+      box.querySelectorAll("button").forEach((btn) => {
+        btn.classList.toggle("active", btn.dataset.glass === glassOverride);
+      });
+    };
+    sync();
+    box.querySelectorAll("button").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        glassOverride = btn.dataset.glass;
+        try {
+          window.localStorage.setItem(GLASS_KEY, glassOverride);
+        } catch (err) {
+          /* 忽略 */
+        }
+        applyGlassTheme();
+        sync();
+      });
+    });
+  }
+
+  /* ---------------- 时段问候语 ---------------- */
+  function applyTimeTheme() {
+    const now = new Date();
+    const hour = now.getHours();
+    const theme = THEMES.find((item) => hour >= item.from && hour < item.to) || THEMES[5];
+    const week = ["周日", "周一", "周二", "周三", "周四", "周五", "周六"][now.getDay()];
+    const greeting = byId("greeting");
+    if (greeting) {
+      greeting.innerHTML =
+        theme.greet +
+        "<small>" +
+        (now.getMonth() + 1) +
+        "月" +
+        now.getDate() +
+        "日 " +
+        week +
+        " · " +
+        CLASS_LABEL +
+        " · 王老师</small>";
+    }
+    applyGlassTheme();
+  }
+
+  /* ---------------- 天空装饰：星星（夜间）与飘落的银杏叶 ---------------- */
+  function buildSkyDecor() {
+    const box = byId("skyDecor");
+    if (!box) return;
+    for (let i = 0; i < 26; i++) {
+      const star = document.createElement("i");
+      star.className = "star";
+      star.style.left = Math.random() * 100 + "%";
+      star.style.top = Math.random() * 65 + "%";
+      star.style.animationDelay = Math.random() * 3 + "s";
+      box.appendChild(star);
+    }
+    for (let i = 0; i < 7; i++) {
+      const leaf = document.createElement("i");
+      leaf.className = "leaf-fall";
+      leaf.style.left = 5 + Math.random() * 90 + "%";
+      leaf.style.animationDuration = 9 + Math.random() * 8 + "s";
+      leaf.style.animationDelay = -Math.random() * 14 + "s";
+      leaf.style.width = leaf.style.height = 10 + Math.random() * 10 + "px";
+      box.appendChild(leaf);
+    }
+  }
+
+  /* ---------------- 天气：粒子引擎 + 四时天空层联动 ---------------- */
+  function bindWeather() {
+    if (!window.WeatherFX) return;
+    wxEngine = window.WeatherFX.mount("weatherFx");
+    if (!wxEngine) return;
+    const box = byId("wxSwitch");
+    if (!box) return;
+    const autoBtn = box.querySelector('[data-wx="auto"]');
+    if (!autoBtn) return;
+
+    function setScene(mode) {
+      document.querySelectorAll(".bg-scene").forEach((el) => {
+        el.classList.toggle("on", el.dataset.wx === mode);
+      });
+    }
+    function markAuto() {
+      box.querySelectorAll("button").forEach((btn) => btn.classList.remove("active"));
+      autoBtn.classList.add("active");
+      autoBtn.textContent = "自动·" + (WX_NAMES[wxEngine.getMode()] || "晴");
+    }
+
+    setScene(wxEngine.getMode());
+    markAuto();
+
+    box.querySelectorAll("button").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const wx = btn.dataset.wx;
+        if (wx === "auto") {
+          wxEngine.setMode(WX_POOL[Math.floor(Math.random() * WX_POOL.length)]);
+          setScene(wxEngine.getMode());
+          markAuto();
+        } else {
+          wxEngine.setMode(wx);
+          setScene(wx);
+          box.querySelectorAll("button").forEach((item) => item.classList.remove("active"));
+          btn.classList.add("active");
+          autoBtn.textContent = "自动";
+        }
+      });
+    });
+  }
+
+  /* ---------------- 错误提示（role=alert / aria-live=polite） ---------------- */
+  function showError(message) {
+    const box = byId("loginError");
+    if (!box) return;
+    box.textContent = message || "";
+    box.classList.toggle("show", !!message);
+    errorVisible = !!message;
+    const invalid = message ? "true" : "false";
+    ["username", "password"].forEach((id) => {
+      const el = byId(id);
+      if (el) el.setAttribute("aria-invalid", invalid);
+    });
+  }
+  function clearError() {
+    if (errorVisible) showError("");
+  }
+
+  /* ---------------- 加载态 ---------------- */
+  function setLoading(loading) {
+    submitting = loading;
+    const btn = byId("btnLogin");
+    const text = byId("btnLoginText");
+    if (btn) {
+      btn.disabled = loading;
+      btn.classList.toggle("loading", loading);
+      btn.setAttribute("aria-busy", String(loading));
+    }
+    if (text) text.textContent = loading ? "登录中…" : "登 录";
+  }
+
+  /* ---------------- 密码可见切换 ---------------- */
+  function bindPasswordToggle() {
+    const btn = byId("pwToggle");
+    const input = byId("password");
+    if (!btn || !input) return;
+    btn.addEventListener("click", () => {
+      const show = input.type === "password";
+      input.type = show ? "text" : "password";
+      btn.classList.toggle("on", show);
+      btn.setAttribute("aria-pressed", String(show));
+      const label = show ? "隐藏密码" : "显示密码";
+      btn.setAttribute("aria-label", label);
+      btn.setAttribute("title", label);
+      input.focus({ preventScroll: true });
+      try {
+        input.setSelectionRange(input.value.length, input.value.length);
+      } catch (err) {
+        /* 某些输入类型不支持选区操作 */
+      }
+    });
+  }
+
+  /* ---------------- 演示账号一键填入 ---------------- */
+  function bindDemoAccounts() {
+    document.querySelectorAll(".auth-demo-item").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        if (submitting) return;
+        const usernameEl = byId("username");
+        const passwordEl = byId("password");
+        if (!usernameEl || !passwordEl) return;
+        usernameEl.value = btn.dataset.user || "";
+        passwordEl.value = btn.dataset.pass || "";
+        showError("");
+        passwordEl.focus({ preventScroll: true });
+      });
+    });
+  }
+
+  /* ---------------- 跳转目标（?next= 白名单） ---------------- */
+  function resolveNext() {
+    try {
+      const next = new URLSearchParams(window.location.search).get("next");
+      if (next && NEXT_PAGES.includes(next)) return next;
+    } catch (err) {
+      /* 忽略非法查询串 */
+    }
+    return "index.html";
+  }
+
+  /* ---------------- 表单提交 ---------------- */
+  async function handleSubmit(event) {
+    event.preventDefault();
+    if (submitting) return;
+    const apiClient = getApi();
+    const usernameEl = byId("username");
+    const passwordEl = byId("password");
+    const username = usernameEl ? usernameEl.value.trim() : "";
+    const password = passwordEl ? passwordEl.value : "";
+
+    if (!apiClient) {
+      showError(NETWORK_ERROR);
+      return;
+    }
+    if (!username) {
+      showError("请输入用户名");
+      if (usernameEl) usernameEl.focus();
+      return;
+    }
+    if (!password) {
+      showError("请输入密码");
+      if (passwordEl) passwordEl.focus();
+      return;
+    }
+
+    const rememberEl = byId("remember");
+    clearError();
+    setLoading(true);
+    try {
+      await apiClient.login(username, password, !!(rememberEl && rememberEl.checked));
+      window.location.replace(resolveNext());
+    } catch (err) {
+      setLoading(false);
+      const isNetwork = err && (err.status === 0 || err.code === "network_error");
+      showError(isNetwork ? NETWORK_ERROR : (err && err.message) || "登录失败，请稍后重试");
+    }
+  }
+
+  function bindForm() {
+    const form = byId("loginForm");
+    if (!form) return;
+    form.addEventListener("submit", handleSubmit);
+    ["username", "password"].forEach((id) => {
+      const el = byId(id);
+      if (el) el.addEventListener("input", clearError);
+    });
+  }
+
+  /* ---------------- 已存在有效登录态：直接进主页 ---------------- */
+  async function checkExistingSession() {
+    const apiClient = getApi();
+    if (!apiClient || !apiClient.getToken()) return false;
+    try {
+      await apiClient.me({ handleUnauthorized: false });
+      window.location.replace(resolveNext());
+      return true;
+    } catch (err) {
+      if (err && err.status === 401) {
+        try {
+          apiClient.clearSession();
+        } catch (cleanupErr) {
+          /* 忽略 */
+        }
+      }
+      /* 网络异常时保留 token，让用户仍可手动登录 */
+      return false;
+    }
+  }
+
+  function prefillRemember() {
+    const box = byId("remember");
+    if (!box) return;
+    try {
+      if (window.localStorage.getItem(TOKEN_KEY)) box.checked = true;
+    } catch (err) {
+      /* 忽略 */
+    }
+  }
+
+  /* ---------------- 启动 ---------------- */
+  async function boot() {
+    applyTimeTheme();
+    buildSkyDecor();
+    bindWeather();
+    bindGlassSwitch();
+    bindPasswordToggle();
+    bindDemoAccounts();
+    bindForm();
+    prefillRemember();
+
+    const redirected = await checkExistingSession();
+    if (redirected) return;
+
+    // 桌面端自动聚焦用户名；手机端不自动聚焦，避免键盘直接弹出遮挡页面
+    if (window.matchMedia("(min-width: 720px)").matches) {
+      const usernameEl = byId("username");
+      if (usernameEl) usernameEl.focus({ preventScroll: true });
+    }
+  }
+
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", boot);
+  } else {
+    boot();
+  }
+})();

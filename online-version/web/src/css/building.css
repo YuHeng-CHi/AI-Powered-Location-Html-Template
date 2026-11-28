@@ -1,0 +1,27 @@
+/* ============================================================
+   building.css · 61 号楼楼体背景（CSS 引用外部矢量 SVG，无位图）
+   - 资源：../assets/building_corner.svg（用户提供的 VTracer 矢量化楼图，
+     3072×1024、宽高比 3:1，任意分辨率无损清晰）
+   - 几何与 src/js/sky.js 的檐口碰撞面一致：fixed 底部、3:1、
+     左檐 0.00→0.21、右檐 0.21→0.99、戗脊 0.205→0.295
+   ============================================================ */
+
+#buildingImg.building-scene {
+  position: fixed;
+  left: 0;
+  bottom: 0;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 3 / 1;
+  z-index: 1;
+  pointer-events: none;
+  background-image: url("../../assets/building_corner.svg");
+  background-repeat: no-repeat;
+  background-position: center bottom;
+  background-size: 100% 100%;
+}
+
+/* 夜间压暗饱和（与 style.css 原规则一致，因本文件加载顺序在后需重复声明） */
+body.night #buildingImg.building-scene {
+  filter: brightness(0.58) saturate(0.9);
+}
