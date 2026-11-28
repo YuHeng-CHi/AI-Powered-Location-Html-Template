@@ -3,7 +3,6 @@
    - lineChart   折线图：渐变面积、网格、悬停十字线 + tooltip
    - donutChart  环形图：分段悬停扩张、中心总计
    - barChart    柱状图：分组/单色柱状
-   - gaugeChart  仪表盘：弧线 + 雷达扫描指针
    - sparkline   迷你趋势线（KPI 卡片用）
    ============================================================ */
 
@@ -85,7 +84,8 @@ function lineChart(cv, tipEl, points) {
     });
 
     const n = points.length;
-    const stepX = iw / (n - 1);
+    // n=1（只导入一场）时避免除以 0：所有点落在左边距上，仍能画出单个数据点
+    const stepX = n > 1 ? iw / (n - 1) : 0;
     const px = (i) => PAD.l + i * stepX;
     const py = (v) => PAD.t + ih - (v / 100) * ih;
 
@@ -351,116 +351,6 @@ function barChart(cv, bars) {
 }
 
 /* ------------------------------------------------------------
-   仪表盘 + 雷达扫描指针（持续动画）
-   ------------------------------------------------------------ */
-function gaugeChart(cv, value, color) {
-  let sweepAngle = 0;
-
-  function geo() {
-    const rect = cv.getBoundingClientRect();
-    return {
-      cx: rect.width / 2,
-      cy: rect.height / 2,
-      R: Math.min(rect.width, rect.height) / 2 - 14,
-    };
-  }
-
-  function frame() {
-    if (!cv.isConnected) return; // 节点被替换时终止动画循环
-    const { ctx: c, w, h } = setupCanvas(cv);
-    const { cx, cy, R } = geo();
-    c.clearRect(0, 0, w, h);
-
-    const start = Math.PI * 0.75;
-    const end = Math.PI * 2.25;
-    const valueAngle = start + (end - start) * (value / 100);
-
-    // 背景弧（分段刻度感）
-    c.lineWidth = 10;
-    c.lineCap = "butt";
-    const SEGMENTS = 40;
-    for (let i = 0; i < SEGMENTS; i++) {
-      const a1 = start + ((end - start) / SEGMENTS) * i + 0.02;
-      const a2 = start + ((end - start) / SEGMENTS) * (i + 1) - 0.02;
-      const filled = a2 <= valueAngle;
-      c.beginPath();
-      c.arc(cx, cy, R, a1, a2);
-      c.strokeStyle = filled ? color : "#1a2540";
-      if (filled) {
-        c.shadowColor = color;
-        c.shadowBlur = 8;
-      }
-      c.stroke();
-      c.shadowBlur = 0;
-    }
-
-    // 雷达扫描扇形（旋转的半透明楔子）
-    const wedgeLen = Math.PI / 3;
-    const grad = c.createRadialGradient(cx, cy, R * 0.4, cx, cy, R * 0.4 + 6);
-    c.save();
-    c.beginPath();
-    c.moveTo(cx, cy);
-    c.arc(cx, cy, R - 4, sweepAngle - wedgeLen, sweepAngle);
-    c.closePath();
-    c.fillStyle = "rgba(34, 211, 238, 0.08)";
-    c.fill();
-    // 扫描前沿亮线
-    c.beginPath();
-    c.moveTo(cx, cy);
-    c.lineTo(cx + Math.cos(sweepAngle) * (R - 6), cy + Math.sin(sweepAngle) * (R - 6));
-    c.strokeStyle = "rgba(34, 211, 238, 0.7)";
-    c.lineWidth = 1.5;
-    c.stroke();
-    c.restore();
-    void grad;
-
-    // 中心数值
-    c.textAlign = "center";
-    c.fillStyle = color;
-    c.font = `700 30px ${CHART_FONT}`;
-    c.shadowColor = color;
-    c.shadowBlur = 14;
-    c.fillText(value.toFixed(1), cx, cy + 4);
-    c.shadowBlur = 0;
-    c.fillStyle = "#5a6b8c";
-    c.font = `9px ${CHART_FONT}`;
-    c.fillText("HEALTH INDEX", cx, cy + 22);
-
-    sweepAngle += 0.02;
-    requestAnimationFrame(frame);
-  }
-  const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-  if (reduced) {
-    // 静帧
-    const staticDraw = () => {
-      const { ctx: c, w, h } = setupCanvas(cv);
-      const { cx, cy, R } = geo();
-      c.clearRect(0, 0, w, h);
-      const start = Math.PI * 0.75;
-      const end = Math.PI * 2.25;
-      const valueAngle = start + (end - start) * (value / 100);
-      c.lineWidth = 10;
-      for (let i = 0; i < 40; i++) {
-        const a1 = start + ((end - start) / 40) * i + 0.02;
-        const a2 = start + ((end - start) / 40) * (i + 1) - 0.02;
-        c.beginPath();
-        c.arc(cx, cy, R, a1, a2);
-        c.strokeStyle = a2 <= valueAngle ? color : "#1a2540";
-        c.stroke();
-      }
-      c.textAlign = "center";
-      c.fillStyle = color;
-      c.font = `700 30px ${CHART_FONT}`;
-      c.fillText(value.toFixed(1), cx, cy + 4);
-    };
-    staticDraw();
-    return { redraw: staticDraw };
-  }
-  frame();
-  return { redraw() {} };
-}
-
-/* ------------------------------------------------------------
    迷你趋势线
    ------------------------------------------------------------ */
 function sparkline(cv, values, color) {
@@ -469,7 +359,7 @@ function sparkline(cv, values, color) {
   const min = Math.min(...values);
   const max = Math.max(...values);
   const range = max - min || 1;
-  const step = w / (values.length - 1);
+  const step = values.length > 1 ? w / (values.length - 1) : 0;
   ctx.beginPath();
   values.forEach((v, i) => {
     const x = i * step;

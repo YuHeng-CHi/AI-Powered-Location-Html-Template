@@ -1,5 +1,5 @@
 /* ============================================================
-   app.js · 页面渲染与交互（校园轻快主题 · 手机优先）
+   app.js · 页面渲染与交互（深海蓝主题 · 手机优先）
    数据流：generateDataset(seed) → renderAll(data)
    ============================================================ */
 
@@ -8,20 +8,26 @@
 let SEED = 20261127;
 let DATA = null;
 
-/* ---------------- 时段主题：天空随时间变化 ---------------- */
+/* ---------------- 时段主题：只影响问候语与夜间玻璃 ---------------- */
+// 天空背景由天气渐变层（style.css 的 .bg-scene）控制，时段不再写天空色变量
 const THEMES = [
-  { from: 5, to: 8, sky: ["#cfe6f5", "#eaf4fb", "#fdeec9"], greet: "早上好，早八人" },
-  { from: 8, to: 12, sky: ["#a8d4f0", "#e3f1fb", "#eaf7ff"], greet: "上午好" },
-  { from: 12, to: 14, sky: ["#8fc8ee", "#dceffb", "#e8f6ff"], greet: "中午好" },
-  { from: 14, to: 18, sky: ["#a5d2ec", "#e6f2f8", "#fdeecb"], greet: "下午好" },
-  { from: 18, to: 20, sky: ["#f0a868", "#f7cfa8", "#c8dcec"], greet: "傍晚好" },
-  { from: 20, to: 29, sky: ["#122a44", "#3a5f8a", "#a9c0dc"], greet: "晚上好，早点休息" },
-  { from: 0, to: 5, sky: ["#0e2238", "#2c4a70", "#93aacb"], greet: "夜深了" },
+  { from: 5, to: 8, greet: "早上好，早八人" },
+  { from: 8, to: 12, greet: "上午好" },
+  { from: 12, to: 14, greet: "中午好" },
+  { from: 14, to: 18, greet: "下午好" },
+  { from: 18, to: 20, greet: "傍晚好" },
+  { from: 20, to: 29, greet: "晚上好，早点休息" },
+  { from: 0, to: 5, greet: "夜深了" },
 ];
 
 /* 玻璃主题：自动（随时间）/ 浅色 / 深色 手动切换 */
 const GLASS_KEY = "glassThemeOverride";
-let glassOverride = localStorage.getItem(GLASS_KEY) || "auto";
+// 隐私模式 / 禁用站点存储时 localStorage 会抛异常，回退到内存变量
+let glassOverride = "auto";
+try {
+  glassOverride = localStorage.getItem(GLASS_KEY) || "auto";
+} catch (err) { /* 忽略，用默认值 */ }
+if (!["auto", "light", "dark"].includes(glassOverride)) glassOverride = "auto";
 function applyGlassTheme() {
   const h = new Date().getHours();
   const autoNight = h >= 20 || h < 5;
@@ -38,7 +44,7 @@ function bindGlassSwitch() {
   box.querySelectorAll("button").forEach((b) => {
     b.addEventListener("click", () => {
       glassOverride = b.dataset.glass;
-      localStorage.setItem(GLASS_KEY, glassOverride);
+      try { localStorage.setItem(GLASS_KEY, glassOverride); } catch (err) { /* 忽略 */ }
       applyGlassTheme();
       sync();
       renderAll(DATA); // 图表文字颜色随主题重绘
@@ -50,10 +56,6 @@ function applyTimeTheme() {
   const now = new Date();
   const h = now.getHours();
   const theme = THEMES.find((t) => h >= t.from && h < t.to) || THEMES[5];
-  const root = document.documentElement;
-  root.style.setProperty("--sky-1", theme.sky[0]);
-  root.style.setProperty("--sky-2", theme.sky[1]);
-  root.style.setProperty("--sky-3", theme.sky[2]);
   applyGlassTheme();
 
   const week = ["周日", "周一", "周二", "周三", "周四", "周五", "周六"][now.getDay()];
@@ -217,8 +219,6 @@ function renderKpis(data, stats) {
 }
 
 /* ---------------- 图表 ---------------- */
-let charts = {};
-
 // 用干净节点替换旧 canvas：丢弃旧事件监听与动画循环
 function resetCanvas(id) {
   const old = document.getElementById(id);
@@ -231,7 +231,10 @@ function renderLine(data) {
   const tip = document.getElementById("lineTip");
   tip.style.display = "none";
   const points = data.sessions.map((s) => ({ label: s.date, value: s.rate, extra: s }));
-  charts.line = lineChart(resetCanvas("lineChart"), tip, points);
+  lineChart(resetCanvas("lineChart"), tip, points);
+  // 折线标题的场次数跟随数据，导入不同 CSV 时不至于写着"近 30 场"
+  const note = document.getElementById("lineNote");
+  if (note) note.textContent = "近 " + data.sessions.length + " 场";
 }
 
 function renderDonut(data, stats) {
@@ -242,7 +245,7 @@ function renderDonut(data, stats) {
     { label: "请假", value: stats.totalLeave, color: CHART_COLORS.cyan },
     { label: "缺勤", value: stats.totalAbsent, color: CHART_COLORS.red },
   ].filter((s) => s.value > 0);
-  charts.donut = donutChart(resetCanvas("donutChart"), segs, "总人次");
+  donutChart(resetCanvas("donutChart"), segs, "总人次");
   const lg = document.getElementById("donutLegend");
   lg.innerHTML = segs
     .map((s) => `<span class="lg"><i style="background:${s.color}"></i>${s.label} <b>${s.value}</b></span>`)
@@ -261,7 +264,7 @@ function renderBars(data) {
     value: v,
     color: i % 2 ? CHART_COLORS.amber : CHART_COLORS.mint,
   }));
-  charts.bar = barChart(resetCanvas("barChart"), bars);
+  barChart(resetCanvas("barChart"), bars);
 }
 
 function renderHeatmap(data) {
@@ -404,13 +407,14 @@ function renderRank(data) {
   });
 }
 
-function bindRankSort(data) {
+function bindRankSort() {
   document.querySelectorAll("#rankTable th").forEach((th) => {
     th.addEventListener("click", () => {
       const key = th.dataset.key;
       if (rankSort.key === key) rankSort.dir *= -1;
       else rankSort = { key, dir: -1 };
-      renderRank(data);
+      // 用全局 DATA：换演示数据 / 导入 CSV 后排序仍针对当前数据，而非启动时的旧对象
+      renderRank(DATA);
     });
   });
 }
@@ -500,8 +504,10 @@ function importCSV(file) {
       DATA.sessions = sessions;
       DATA.meta.totalSessions = sessions.length;
       DATA.meta.period = `${sessions[0].date} ~ ${sessions[sessions.length - 1].date}`;
+      // 导入的 CSV 只有场次数据：清掉接龙座位与最新场次信息，避免大卡/座位图继续显示旧数据
+      DATA.latest = null;
       renderAll(DATA);
-      ioMsg(`已导入 ${sessions.length} 条场次数据`, false);
+      ioMsg(`已导入 ${sessions.length} 场；学生表仍为原有数据`, false);
     } catch (err) {
       ioMsg("导入失败：" + err.message, true);
     }
@@ -509,11 +515,13 @@ function importCSV(file) {
   reader.readAsText(file, "utf-8");
 }
 
+let ioMsgTimer = null;
 function ioMsg(text, isErr) {
   const el = document.getElementById("ioMsg");
   el.textContent = text;
   el.className = "io-msg" + (isErr ? " err" : "");
-  setTimeout(() => (el.textContent = ""), 4000);
+  clearTimeout(ioMsgTimer);
+  ioMsgTimer = setTimeout(() => (el.textContent = ""), 4000);
 }
 
 /* ---------------- 视图切换 ---------------- */
@@ -539,7 +547,7 @@ function bindWeather() {
   if (!WX) return;
   const switchBox = document.getElementById("wxSwitch");
   const autoBtn = switchBox.querySelector('[data-wx="auto"]');
-  // 同步天气实景背景层（四张底图交叉淡入）
+  // 同步天气天空层（四套 CSS 渐变交叉淡入）
   function setScene(m) {
     document.querySelectorAll(".bg-scene").forEach((el) => {
       el.classList.toggle("on", el.dataset.wx === m);
@@ -586,7 +594,7 @@ function boot() {
   bindWeather();
   bindGlassSwitch();
   bindViewToggle();
-  bindRankSort(DATA);
+  bindRankSort();
 
   document.getElementById("btnExport").addEventListener("click", exportCSV);
   document.getElementById("fileImport").addEventListener("change", (e) => {

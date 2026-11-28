@@ -7,8 +7,10 @@
 
 ## 用法
 
+在项目根目录执行：
+
 ```bash
-python scripts/csv_to_xlsx.py <输入汇总csv> <输出xlsx>
+python Build_Skills/export_excel/scripts/csv_to_xlsx.py <输入汇总csv> <输出xlsx>
 ```
 
 - 输入：页面"导出汇总 CSV"按钮产出的 CSV（UTF-8 带 BOM，场次表 + 学生表两段式）
@@ -16,8 +18,14 @@ python scripts/csv_to_xlsx.py <输入汇总csv> <输出xlsx>
 
 ## 多 Sheet 合并
 
-重复运行时传入 `--sheet "第3周"` 可指定 Sheet 名，同一输出文件会追加而非覆盖。
+重复运行时传入 `--sheet "第3周"`（或 `--sheet=第3周`）可指定 Sheet 名，同一输出文件会追加而非覆盖。
 
 ## 依赖
 
-仅依赖 `openpyxl`，离线可用。
+需要 **Python 3 + openpyxl**（离线可用）：
+
+```bash
+python -m pip install openpyxl
+```
+
+Windows 下如果 `python` 指向 Microsoft Store 的占位程序（执行返回 9009），改用 `py -3` 或安装完整的 Python 3 后再运行。

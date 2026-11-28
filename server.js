@@ -23,16 +23,28 @@ const mime = {
   '.json': 'application/json; charset=utf-8',
   '.svg': 'image/svg+xml',
   '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.webp': 'image/webp',
   '.ico': 'image/x-icon',
   '.csv': 'text/csv; charset=utf-8',
 };
 
 http
   .createServer((req, res) => {
-    let p = decodeURIComponent(req.url.split('?')[0]);
+    let p;
+    try {
+      p = decodeURIComponent(req.url.split('?')[0]);
+    } catch (err) {
+      // 畸形 URL（如 /%E0%A4%A）不能让 dev server 整个进程崩掉
+      res.writeHead(400);
+      return res.end('Bad Request');
+    }
     if (p === '/') p = '/index.html';
     const fp = path.join(root, p);
-    if (!fp.startsWith(root)) {
+    // 用 path.relative 判越界，避免 "…Template2" 这类同前缀目录绕过 startsWith
+    const rel = path.relative(root, fp);
+    if (rel.startsWith("..") || path.isAbsolute(rel)) {
       res.writeHead(403);
       return res.end('Forbidden');
     }

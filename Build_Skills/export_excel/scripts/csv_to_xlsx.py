@@ -1,8 +1,11 @@
 #!/usr/bin/env python3
 """csv_to_xlsx.py · 把页面导出的签到汇总 CSV 转成格式化 Excel。
 
-用法：
+用法（需要 Python 3 + openpyxl）：
     python csv_to_xlsx.py <输入csv> <输出xlsx> [--sheet 工作表名]
+    python csv_to_xlsx.py <输入csv> <输出xlsx> [--sheet=工作表名]
+
+--sheet 指定 Sheet 名；同一输出文件重复运行会追加新 Sheet 而不是覆盖。
 
 输入格式（页面"导出汇总 CSV"产出）：
     第一段：日期,课程,应到,实到,迟到,早退,缺勤,出勤率%
@@ -65,16 +68,36 @@ def autofit(ws):
         ws.column_dimensions[get_column_letter(col[0].column)].width = min(width, 30)
 
 
+def parse_args(argv):
+    """解析参数：同时支持 --sheet=名字 与 --sheet 名字 两种写法。"""
+    positional, sheet_name = [], None
+    i = 0
+    while i < len(argv):
+        a = argv[i]
+        if a.startswith("--sheet="):
+            sheet_name = a.split("=", 1)[1]
+        elif a == "--sheet":
+            i += 1
+            if i >= len(argv):
+                print("错误：--sheet 后面需要跟工作表名，例如 --sheet 第3周")
+                sys.exit(1)
+            sheet_name = argv[i]
+        elif a.startswith("--"):
+            print(f"警告：忽略未知参数 {a}")
+        else:
+            positional.append(a)
+        i += 1
+    return positional, sheet_name
+
+
 def main():
-    args = [a for a in sys.argv[1:] if not a.startswith("--")]
+    args, sheet_name = parse_args(sys.argv[1:])
     if len(args) < 2:
         print(__doc__)
         sys.exit(1)
     src, dst = args[0], args[1]
-    sheet_name = "签到汇总"
-    for a in sys.argv[1:]:
-        if a.startswith("--sheet="):
-            sheet_name = a.split("=", 1)[1]
+    if not sheet_name:
+        sheet_name = "签到汇总"
 
     sections = read_sections(src)
     try:

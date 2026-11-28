@@ -9,7 +9,7 @@
 </head>
 <body class="compact">
 
-  <!-- 天气场景背景层：晴/阴/雨/雪四张实景底图交叉淡入（fixed，不拦截点击） -->
+  <!-- 天气天空层：晴/阴/雨/雪四套 CSS 渐变交叉淡入（fixed，不拦截点击） -->
   <div id="bgScenes" aria-hidden="true">
     <div class="bg-scene" data-wx="sunny"></div>
     <div class="bg-scene" data-wx="cloudy"></div>
@@ -17,8 +17,8 @@
     <div class="bg-scene" data-wx="snow"></div>
   </div>
 
-  <!-- 固定楼图：横跨底部全宽（CSS width:100% + height:auto，不随视口变形） -->
-  <img id="buildingImg" src="assets/building_corner.png" alt="" aria-hidden="true" />
+  <!-- 底部楼体：CSS 引用矢量 SVG（VTracer 矢量化楼图，无位图，任意分辨率无损） -->
+  <div id="buildingImg" class="building-scene" aria-hidden="true"></div>
 
   <!-- 天气特效画布：雨/雪物理粒子层（fixed 覆盖层，不拦截点击） -->
   <canvas id="weatherFx"></canvas>
@@ -32,10 +32,7 @@
     <div id="skyDecor"></div>
 
     <div class="hero-inner">
-      <p class="greeting" id="greeting">
-        早上好，早八人
-        <small id="dateLine">—</small>
-      </p>
+      <p class="greeting" id="greeting">早上好，早八人</p>
       <div class="wx-switch" id="wxSwitch">
         <span class="wx-label">天气</span>
         <button data-wx="auto" class="active">自动</button>
@@ -95,7 +92,7 @@
 
     <!-- 出勤率趋势 -->
     <section class="card chart-wrap reveal" style="--d: 0.26s">
-      <h3><span class="deco gold"></span>出勤率趋势<small id="lineNote">近 30 场</small></h3>
+      <h3><span class="deco gold"></span>出勤率趋势<small id="lineNote">最近场次</small></h3>
       <canvas id="lineChart" class="chart"></canvas>
       <div id="lineTip" class="chart-tip"></div>
     </section>
@@ -168,7 +165,7 @@
 
     <footer>
       课堂签到小助手 · 纯前端离线模板，数据不出本机<br />
-      背景会随一天中的时间变化 · 愿你早八不迟到
+      背景随天气与时段变化 · 愿你早八不迟到
     </footer>
   </main>
 
