@@ -665,6 +665,7 @@ void MainWindow::onStartWpsTunnel()
             return;
         const QString base = match.captured(0);
         // 令牌放路径：WPS 的地址输入框容易把 ?token=… 截掉
+        m_wpsBase = base;
         const QString url = base + QStringLiteral("/api/integrations/wps/webhook/") + m_wpsToken;
         m_wpsUrl->setText(url);
         m_wpsStatus->setText(QStringLiteral("运行中：%1").arg(base));
@@ -780,10 +781,13 @@ void MainWindow::onAddWpsForm()
     }
     refreshWpsForms();
     const QString path = QStringLiteral("/api/integrations/wps/webhook/") + token;
-    QGuiApplication::clipboard()->setText(path);
-    notify(this, QStringLiteral("表单已创建（路径已复制）"),
-           QStringLiteral("把这段路径拼到公网地址后面，填到 WPS 表单 → 设置 → 数据推送：\n\n%1")
-               .arg(path));
+    const QString full = m_wpsBase.isEmpty() ? path : m_wpsBase + path;
+    QGuiApplication::clipboard()->setText(full);
+    notify(this, QStringLiteral("表单已创建（地址已复制）"),
+           m_wpsBase.isEmpty()
+               ? QStringLiteral("隧道未启动，只复制了路径。先点「一键启动公网推送」，再复制一次：\n\n%1")
+                     .arg(path)
+               : QStringLiteral("把下面的完整地址填到 WPS 表单 → 设置 → 数据推送：\n\n%1").arg(full));
 }
 
 void MainWindow::onSaveWpsForm()
@@ -840,9 +844,14 @@ void MainWindow::onCopyWpsPath()
     if (!repository->wpsFormById(id, &form, &error))
         return;
     const QString path = QStringLiteral("/api/integrations/wps/webhook/") + form.token;
-    QGuiApplication::clipboard()->setText(path);
-    notify(this, QStringLiteral("路径已复制"),
-           QStringLiteral("拼到公网地址后面使用：\n\n%1").arg(path));
+    const QString full = m_wpsBase.isEmpty() ? path : m_wpsBase + path;
+    QGuiApplication::clipboard()->setText(full);
+    const QString copyTitle = m_wpsBase.isEmpty() ? QStringLiteral("已复制路径")
+                                                   : QStringLiteral("完整地址已复制");
+    notify(this, copyTitle,
+           m_wpsBase.isEmpty()
+               ? QStringLiteral("隧道未启动，只有路径。先点「一键启动公网推送」：\n\n%1").arg(path)
+               : QStringLiteral("完整回调地址：\n\n%1").arg(full));
 }
 
 void MainWindow::onDeleteWpsForm()

@@ -113,6 +113,7 @@ private:
     QPushButton *m_wpsStart = nullptr;
     QPushButton *m_wpsStop = nullptr;
     QString m_wpsToken;
+    QString m_wpsBase;  ///< 当前公网隧道域名，如 https://xxx.cpolar.cn
     QTableWidget *m_wpsTable = nullptr;
     QLabel *m_wpsInfo = nullptr;
 
