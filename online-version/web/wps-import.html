@@ -87,6 +87,19 @@
     </div>
   </div>
 
+  <div class="card">
+    <h2 style="font-size:15px; margin:0 0 6px">实时推送（可选）</h2>
+    <p class="hint" style="margin:0 0 12px">
+      在 WPS 表单里配置「数据推送」，有人提交时 WPS 会直接把 JSON 推到下面这个地址——不用导出 CSV。
+      需要 WPS 套餐支持，且地址必须公网可访问（https 更好）。
+    </p>
+    <div class="row">
+      <button id="genHook" class="ghost">生成 / 重置回调令牌</button>
+      <button id="copyHook" class="ghost" disabled>复制回调地址</button>
+    </div>
+    <p class="hint" id="hookUrl" style="word-break:break-all">未生成</p>
+  </div>
+
   <div class="card hidden" id="resultCard">
     <div class="stats">
       <div class="stat"><b id="statTotal">0</b><span>总行数</span></div>
@@ -142,6 +155,33 @@
       select.appendChild(opt);
     }
   }).catch((e) => showAlert("err", "读取场次失败：" + e.message));
+
+  let hookUrl = "";
+
+  $("genHook").addEventListener("click", async () => {
+    clearAlert();
+    $("genHook").disabled = true;
+    try {
+      const data = await api("/api/admin/integrations/wps/webhook", {
+        method: "POST",
+        body: { rotate: false }
+      });
+      hookUrl = location.origin + data.path;
+      $("hookUrl").textContent = hookUrl;
+      $("copyHook").disabled = false;
+      showAlert("warn", "把这段地址填到 WPS 表单 → 设置 → 数据推送。令牌已生成，请勿外传。");
+    } catch (e) {
+      showAlert("err", "生成失败：" + e.message);
+    } finally {
+      $("genHook").disabled = false;
+    }
+  });
+
+  $("copyHook").addEventListener("click", async () => {
+    if (!hookUrl) return;
+    try { await navigator.clipboard.writeText(hookUrl); showAlert("warn", "回调地址已复制"); }
+    catch (e) { $("hookUrl").textContent = hookUrl; }
+  });
 
   $("file").addEventListener("change", (ev) => {
     const file = ev.target.files && ev.target.files[0];

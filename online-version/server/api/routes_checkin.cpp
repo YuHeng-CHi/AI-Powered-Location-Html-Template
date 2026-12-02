@@ -18,7 +18,9 @@
 #include <QCryptographicHash>
 #include <QDateTime>
 #include <QJsonArray>
+#include <QJsonDocument>
 #include <QJsonObject>
+#include <QRandomGenerator>
 
 namespace ov {
 
@@ -75,6 +77,175 @@ QJsonObject checkinResultJson(const checkin::Result &result)
     return payload;
 }
 
+
+
+// 下面两个函数在本块之后定义，这里先声明
+QString normalizeWpsStatus(const QString &text);
+HttpResponse importWpsCheckins(const ApiContext &context, const HttpRequest &request,
+                               const ApiCaller &caller, const QJsonObject &body);
+
+/// 把任意形状的推送 JSON 摊平成「字段名 → 文本」。
+/// WPS 表单推送的 schema 没有公开定版，不同版本/入口可能是
+/// {学号: "..."}、{title:"学号", value:"..."}、或者 answers 数组，
+/// 这里全都兜住：递归遍历，凡是 key 像字段名、值是标量的都收进来。
+void collectWpsFields(const QJsonValue &value, QHash<QString, QString> *out)
+{
+    if (value.isObject()) {
+        const QJsonObject object = value.toObject();
+
+        // 形态 A：{ title|name: "学号", value|answer: "2024..." }
+        QString label = object.value(QStringLiteral("title")).toString();
+        if (label.isEmpty())
+            label = object.value(QStringLiteral("name")).toString();
+        if (label.isEmpty())
+            label = object.value(QStringLiteral("label")).toString();
+        QString answer = object.value(QStringLiteral("value")).toString();
+        if (answer.isEmpty())
+            answer = object.value(QStringLiteral("answer")).toString();
+        if (answer.isEmpty())
+            answer = object.value(QStringLiteral("content")).toString();
+        if (!label.isEmpty() && !answer.isEmpty() && !out->contains(label))
+            out->insert(label, answer);
+
+        // 形态 B：{ 学号: "2024..." }
+        for (auto it = object.begin(); it != object.end(); ++it) {
+            const QJsonValue child = it.value();
+            if (child.isString() || child.isDouble() || child.isBool()) {
+                if (!out->contains(it.key()))
+                    out->insert(it.key(), child.toVariant().toString());
+            } else {
+                collectWpsFields(child, out);
+            }
+        }
+    } else if (value.isArray()) {
+        for (const QJsonValue &child : value.toArray())
+            collectWpsFields(child, out);
+    }
+}
+
+/// 按别名模糊取字段（key 包含别名即可，兼容「学号（必填）」这类后缀）。
+QString pickWpsField(const QHash<QString, QString> &fields, const QStringList &aliases)
+{
+    for (const QString &alias : aliases) {
+        for (auto it = fields.constBegin(); it != fields.constEnd(); ++it) {
+            if (it.key().trimmed().compare(alias, Qt::CaseInsensitive) == 0)
+                return it.value().trimmed();
+        }
+    }
+    for (const QString &alias : aliases) {
+        for (auto it = fields.constBegin(); it != fields.constEnd(); ++it) {
+            if (it.key().contains(alias, Qt::CaseInsensitive))
+                return it.value().trimmed();
+        }
+    }
+    return {};
+}
+
+/// WPS 表单数据推送接收端。
+/// 鉴权用共享令牌（?token= 或 X-Webhook-Token 头），因为 WPS 的签名算法未公开。
+HttpResponse handleWpsWebhook(const ApiContext &context, const HttpRequest &request)
+{
+    const QString token =
+        context.repository->setting(QStringLiteral("wps.webhookToken"), QString());
+    if (token.isEmpty()) {
+        return HttpResponse::error(
+            501, QStringLiteral("not_implemented"),
+            QStringLiteral("尚未启用 WPS 数据推送；请在后台「WPS 表单签到」页生成回调地址"));
+    }
+
+    const QString provided = request.queryValue(QStringLiteral("token"),
+                                                request.header(QStringLiteral("x-webhook-token")));
+    if (provided != token) {
+        return HttpResponse::error(401, QStringLiteral("invalid_token"),
+                                   QStringLiteral("回调令牌不匹配"));
+    }
+
+    QJsonObject body;
+    HttpResponse parseError;
+    if (!parseJsonObject(request, &body, &parseError))
+        return parseError;
+
+    QHash<QString, QString> fields;
+    collectWpsFields(body, &fields);
+
+    const QString studentNo = pickWpsField(fields, {QStringLiteral("学号"),
+                                                    QStringLiteral("studentNo"),
+                                                    QStringLiteral("学号/工号")});
+    if (studentNo.isEmpty()) {
+        qWarning().noquote() << "wps webhook: 推送里找不到学号，原始报文："
+                             << QString::fromUtf8(QJsonDocument(body).toJson(QJsonDocument::Compact)).left(500);
+        return badRequest(QStringLiteral("推送数据里找不到「学号」字段"));
+    }
+
+    const QString name = pickWpsField(fields, {QStringLiteral("姓名"), QStringLiteral("name")});
+    const QString statusText = pickWpsField(fields, {QStringLiteral("今日状态"),
+                                                     QStringLiteral("签到状态"),
+                                                     QStringLiteral("状态"),
+                                                     QStringLiteral("status")});
+    const QString submittedAt = pickWpsField(fields, {QStringLiteral("提交时间"),
+                                                      QStringLiteral("提交日期"),
+                                                      QStringLiteral("submittedAt")});
+    const QString note = pickWpsField(fields, {QStringLiteral("备注"), QStringLiteral("请假原因")});
+
+    // 场次：优先设置里钉死的，其次按推送日期/今天匹配
+    qint64 sessionId = context.repository->setting(QStringLiteral("wps.sessionId")).toLongLong();
+    SessionRow session;
+    QString dbError;
+    if (sessionId <= 0) {
+        QString date = submittedAt.left(10);
+        QDate parsed = QDate::fromString(date, Qt::ISODate);
+        if (!parsed.isValid())
+            parsed = QDate::currentDate();
+        if (!context.repository->sessionByDate(parsed.toString(Qt::ISODate), &session, &dbError)) {
+            return HttpResponse::error(
+                409, QStringLiteral("no_session"),
+                QStringLiteral("推送日期 %1 没有场次，请在后台设置推送目标场次")
+                    .arg(parsed.toString(Qt::ISODate)));
+        }
+        sessionId = session.id;
+    }
+
+    QJsonObject row;
+    row.insert(QStringLiteral("studentNo"), studentNo);
+    row.insert(QStringLiteral("name"), name);
+    row.insert(QStringLiteral("status"), normalizeWpsStatus(statusText));
+    row.insert(QStringLiteral("submittedAt"), submittedAt);
+    row.insert(QStringLiteral("note"), note);
+
+    QJsonArray rows;
+    rows.append(row);
+    QJsonObject importBody;
+    importBody.insert(QStringLiteral("sessionId"), QJsonValue(sessionId));
+    importBody.insert(QStringLiteral("rows"), rows);
+    // 推送可能比时间窗晚到；默认照常走策略，需要时用设置显式放开
+    if (context.repository->setting(QStringLiteral("wps.webhookForce"), QString()) == QLatin1String("1"))
+        importBody.insert(QStringLiteral("force"), true);
+
+    // webhook 已用共享令牌鉴权，这里用一个受信的系统身份，
+    // 否则 force 补录会被 requireScope(admin/checkin:force) 挡住
+    ApiCaller trusted;
+    auth::AuthUser systemUser;
+    systemUser.username = QStringLiteral("wps-webhook");
+    systemUser.displayName = QStringLiteral("WPS 表单推送");
+    systemUser.role = QStringLiteral("admin");
+    trusted.user = systemUser;
+
+    HttpResponse result = importWpsCheckins(context, request, trusted, importBody);
+    // 统一回 200：WPS 收到非 200 会重试，重试对幂等无害但会刷日志
+    if (result.status >= 400) {
+        QJsonObject fallback;
+        fallback.insert(QStringLiteral("ok"), false);
+        const QJsonObject inner = QJsonDocument::fromJson(result.body).object();
+        fallback.insert(QStringLiteral("message"),
+                        inner.value(QStringLiteral("message")).toString(
+                            QStringLiteral("已收到但未入库")));
+        const QString reason = inner.value(QStringLiteral("error")).toString();
+        if (!reason.isEmpty())
+            fallback.insert(QStringLiteral("error"), reason);
+        return jsonOk(fallback);
+    }
+    return result;
+}
 
 /// WPS 表单里的状态词 → 系统状态码。
 QString normalizeWpsStatus(const QString &text)
@@ -566,6 +737,56 @@ void registerCheckinRoutes(Router &router, ApiContext &context)
         recordAudit(context, request, caller, QStringLiteral("client.delete"),
                     QStringLiteral("删除机器凭证 #%1").arg(QString::number(id)));
         return jsonOk();
+    });
+
+    // ---------------- WPS 表单数据推送（Webhook）----------------
+    router.add(QStringLiteral("POST"), QStringLiteral("/api/integrations/wps/webhook"),
+               [context](const HttpRequest &request) -> HttpResponse {
+        return handleWpsWebhook(context, request);
+    });
+
+    // 后台：生成/查看回调令牌
+    router.add(QStringLiteral("POST"),
+               QStringLiteral("/api/admin/integrations/wps/webhook"),
+               [context](const HttpRequest &request) -> HttpResponse {
+        const ApiCaller caller = resolveCaller(context, request);
+        HttpResponse error;
+        if (!requireAdmin(caller, &error))
+            return error;
+
+        QJsonObject body;
+        if (!request.body.isEmpty() && !parseJsonObject(request, &body, &error))
+            return error;
+
+        QString token = context.repository->setting(QStringLiteral("wps.webhookToken"), QString());
+        const bool rotate = body.value(QStringLiteral("rotate")).toBool(false);
+        QString dbError;
+        if (token.isEmpty() || rotate) {
+            QByteArray raw(24, 0);
+            for (int i = 0; i < raw.size(); ++i)
+                raw[i] = static_cast<char>(QRandomGenerator::system()->bounded(256));
+            token = QString::fromLatin1(raw.toHex());
+            if (!context.repository->setSetting(QStringLiteral("wps.webhookToken"), token, &dbError))
+                return internalError(dbError);
+        }
+
+        // 可选：钉死推送目标场次；不传则按推送日期自动匹配
+        if (body.contains(QStringLiteral("sessionId"))) {
+            const qint64 pinned =
+                static_cast<qint64>(body.value(QStringLiteral("sessionId")).toDouble());
+            QString settingError;
+            if (!context.repository->setSetting(
+                    QStringLiteral("wps.sessionId"),
+                    pinned > 0 ? QString::number(pinned) : QString(), &settingError))
+                return internalError(settingError);
+        }
+
+        QJsonObject payload;
+        payload.insert(QStringLiteral("token"), token);
+        payload.insert(QStringLiteral("path"), QStringLiteral("/api/integrations/wps/webhook?token=") + token);
+        payload.insert(QStringLiteral("sessionId"),
+                       context.repository->setting(QStringLiteral("wps.sessionId")));
+        return jsonOk(payload);
     });
 
     // ---------------- 身份绑定 ----------------

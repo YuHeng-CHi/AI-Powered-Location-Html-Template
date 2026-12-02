@@ -526,6 +526,35 @@ Authorization: Bearer <管理员 token 或带 wps:pull 的机器凭证>
 「补录历史场次（忽略签到时间窗）」勾选后才会带 `force: true`，且需要管理员权限
 （或 `checkin:force` 作用域），不会偷偷绕过策略。
 
+### 实时推送（Webhook，官方能力）
+
+WPS 表单支持**数据推送**：有人提交时，WPS 直接把 JSON POST 到你的地址，不用导出。
+这条路不依赖任何第三方项目——GitHub 上现有的 WPS 相关项目几乎都是「自动填表」方向
+（`YingmoY/Apparition`、`nihaoaic/wpssubmit`、`hduLib/form-killer`），没有做「表单 → 业务系统」同步的。
+
+启用步骤：
+
+1. 后台「📋 WPS 表单签到」→ **生成 / 重置回调令牌**；
+2. 复制页面给出的回调地址（形如 `https://你的域名/api/integrations/wps/webhook?token=xxx`）；
+3. 在 WPS 表单里：设置 → 数据推送 → 粘贴地址 → 保存。
+
+| 接口 | 说明 |
+| --- | --- |
+| `POST /api/integrations/wps/webhook?token=…` | WPS 回调入口；兼容 `{学号:…}`、`{title,value}`、`answers[]` 三种报文形态 |
+| `POST /api/admin/integrations/wps/webhook` | 生成/重置令牌，可传 `sessionId` 钉死目标场次 |
+
+字段识别是**模糊匹配**：key 里含「学号」「姓名」「今日状态/签到状态」「提交时间」「备注」即可，
+所以 WPS 改字段标题（例如「学号（必填）」）也不影响。
+
+两个相关设置：
+
+| 设置项 | 作用 |
+| --- | --- |
+| `wps.sessionId` | 推送固定导入哪一场；不设则按推送里的日期匹配当天场次 |
+| `wps.webhookForce` | 设为 `1` 时补录历史（忽略签到时间窗）；课堂当天推送不需要开 |
+
+> 前提：你的回调地址要能被 WPS 从公网访问（最好 https），且 WPS 套餐支持数据推送。
+> 局域网/内网机器收不到推送，这种情况继续用 CSV 导入或 `scripts/wps-sync.ps1`。
 ### 模板与脚本（WPS 没有开放接口，能自动的都做了）
 
 | 文件 | 作用 |

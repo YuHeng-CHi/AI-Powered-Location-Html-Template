@@ -319,6 +319,17 @@ try {
     $wpsAgain = Invoke-ApiJson '/api/integrations/wps/import' 'POST' $wpsBody $adminToken
     Check 'WPS 表单重复导入全部去重' ($wpsAgain.duplicates -eq 3) ('dup=' + $wpsAgain.duplicates)
     Check 'WPS 导入页可访问' ((Get-StatusCode '/wps-import.html') -eq 200)
+    # ---- WPS 表单数据推送（Webhook）----
+    $hook = Invoke-ApiJson '/api/admin/integrations/wps/webhook' 'POST' @{} $adminToken
+    Check '能生成 WPS 回调令牌' ($hook.token.Length -ge 32)
+    $null = Invoke-ApiJson '/api/admin/settings' 'PUT' @{ 'wps.webhookForce' = '1' } $adminToken
+    $hookBody = @{ createTime = ($today + ' 07:48:12')
+                   fields = @(@{ title = '学号'; value = $roster[12].studentNo },
+                              @{ title = '今日状态'; value = '已到' }) }
+    $hookResp = Invoke-ApiJson ('/api/integrations/wps/webhook?token=' + $hook.token) 'POST' $hookBody
+    Check 'WPS 推送可直接入库' ($hookResp.accepted -eq 1) ('accepted=' + $hookResp.accepted)
+    Check 'WPS 推送带逐行明细' ($hookResp.details.Count -eq 1)
+    Check '错误回调令牌被拒（401）' ((Get-StatusCode ('/api/integrations/wps/webhook?token=bad') 'POST' @{}) -eq 401)
     Check 'WPS 导出返回二维表' ((Invoke-ApiJson '/api/integrations/wps/export' 'GET' $null $adminToken).sheets.Count -eq 2)
 
     $identities = (Invoke-ApiJson '/api/admin/identities?channel=wechat' 'GET' $null $adminToken).identities | Where-Object { $_.externalId -eq 'smoke-openid-1' }
