@@ -175,12 +175,46 @@ QString findBindCode(const QJsonValue &value)
 /// 鉴权用共享令牌（?token= 或 X-Webhook-Token 头），因为 WPS 的签名算法未公开。
 HttpResponse handleWpsWebhook(const ApiContext &context, const HttpRequest &request)
 {
+    // 留痕：WPS 那边配置失败时，可以从运行日志里看到它到底发了什么
+    qInfo().noquote() << QStringLiteral("wps webhook: %1 %2 ct=%3 body=%4")
+                             .arg(request.method, request.path,
+                                  request.header(QStringLiteral("content-type")))
+                             .arg(QString::fromUtf8(request.body).left(300));
+
+    // ---- 绑定校验（放在最前面，且不依赖 JSON 解析）----
+    // WPS 探活/绑定时可能用 GET 带 ?bind_code=，也可能用 POST 发 JSON；
+    // 正文也可能是 application/json 之外的格式，所以这里三重兜底。
+    {
+        QString bindCode = request.queryValue(QStringLiteral("bind_code")).trimmed();
+        if (bindCode.isEmpty()) {
+            const QString raw = QString::fromUtf8(request.body);
+            const QRegularExpression jsonRe(
+                QStringLiteral("\"bind_?[Cc]ode\"\\s*:\\s*\"([^\"]+)\""));
+            const QRegularExpression formRe(QStringLiteral("bind_?code=([^&\\s]+)"));
+            auto match = jsonRe.match(raw);
+            if (!match.hasMatch())
+                match = formRe.match(raw);
+            if (match.hasMatch())
+                bindCode = match.captured(1).trimmed();
+        }
+        if (!bindCode.isEmpty()) {
+            qInfo().noquote() << "wps webhook: 绑定校验 bind_code=" + bindCode;
+            return jsonOk({{QStringLiteral("bind_code"), bindCode}});
+        }
+    }
+
+    // GET 到这里还没拿到 bind_code：当作探活，直接 200
+    if (request.method.compare(QStringLiteral("GET"), Qt::CaseInsensitive) == 0) {
+        return jsonOk({{QStringLiteral("service"), QStringLiteral("wps-webhook")},
+                       {QStringLiteral("ok"), true}});
+    }
+
     QJsonObject body;
     HttpResponse parseError;
     if (!parseJsonObject(request, &body, &parseError))
         return parseError;
 
-    // ---- 绑定校验 ----
+    // ---- 绑定校验（JSON 体里的 bind_code）----
     // WPS 在表单里保存地址前，会请求一次并带上 bind_code，要求原样回传才算绑定成功。
     // 这一步不需要令牌（它只是连通性 + 归属校验），直接回显。
     const QString bindCode = findBindCode(body);
@@ -214,6 +248,11 @@ HttpResponse handleWpsWebhook(const ApiContext &context, const HttpRequest &requ
     const QString studentNo = pickWpsField(fields, {QStringLiteral("学号"),
                                                     QStringLiteral("studentNo"),
                                                     QStringLiteral("学号/工号")});
+    if (studentNo.isEmpty() && fields.isEmpty()) {
+        // 探活请求（没有字段）：返回 200，让 WPS 认为地址可达
+        return jsonOk({{QStringLiteral("service"), QStringLiteral("wps-webhook")},
+                       {QStringLiteral("ok"), true}});
+    }
     if (studentNo.isEmpty()) {
         qWarning().noquote() << "wps webhook: 推送里找不到学号，原始报文："
                              << QString::fromUtf8(QJsonDocument(body).toJson(QJsonDocument::Compact)).left(500);
@@ -789,6 +828,15 @@ void registerCheckinRoutes(Router &router, ApiContext &context)
     });
     // 令牌放路径里：防止 WPS 的输入框把查询串截断
     router.add(QStringLiteral("POST"), QStringLiteral("/api/integrations/wps/webhook/:token"),
+               [context](const HttpRequest &request) -> HttpResponse {
+        return handleWpsWebhook(context, request);
+    });
+    // WPS 探活有可能用 GET
+    router.add(QStringLiteral("GET"), QStringLiteral("/api/integrations/wps/webhook"),
+               [context](const HttpRequest &request) -> HttpResponse {
+        return handleWpsWebhook(context, request);
+    });
+    router.add(QStringLiteral("GET"), QStringLiteral("/api/integrations/wps/webhook/:token"),
                [context](const HttpRequest &request) -> HttpResponse {
         return handleWpsWebhook(context, request);
     });
