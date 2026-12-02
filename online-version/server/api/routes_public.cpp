@@ -306,7 +306,7 @@ void registerPublicRoutes(Router &router, ApiContext &ctx)
         QJsonObject payload;
         payload.insert(QStringLiteral("students"), array);
         payload.insert(QStringLiteral("total"), array.size());
-        return jsonOk(payload);
+        return okDual(payload);
     });
 
     // ---------------- 注册（学生自助注册 + 绑定学生） ----------------
@@ -403,7 +403,7 @@ void registerPublicRoutes(Router &router, ApiContext &ctx)
             return error;
         QJsonObject payload;
         payload.insert(QStringLiteral("user"), api::toJson(*caller.user));
-        return jsonOk(payload);
+        return okDual(payload);
     });
 
     // ---------------- 注销（幂等） ----------------
@@ -491,7 +491,7 @@ void registerPublicRoutes(Router &router, ApiContext &ctx)
         QJsonObject payload;
         payload.insert(QStringLiteral("total"), total);
         payload.insert(QStringLiteral("sessions"), sessions);
-        return jsonOk(payload);
+        return okDual(payload);
     });
 
     router.add(QStringLiteral("GET"), QStringLiteral("/api/report/students"),
@@ -513,7 +513,7 @@ void registerPublicRoutes(Router &router, ApiContext &ctx)
         QJsonObject payload;
         payload.insert(QStringLiteral("total"), total);
         payload.insert(QStringLiteral("students"), students);
-        return jsonOk(payload);
+        return okDual(payload);
     });
 
     // ---------------- 导出（服务端生成） ----------------
