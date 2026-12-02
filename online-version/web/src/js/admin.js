@@ -1525,7 +1525,14 @@
     $("btnImportStudents").addEventListener("click", () => runImport("students"));
     $("btnImportSessions").addEventListener("click", () => runImport("sessions"));
     $("btnBackup").addEventListener("click", backupDatabase);
-    $$("[data-download]").forEach((link) => {
+    const exportStudents = $("btnExportStudents");
+  if (exportStudents) {
+    exportStudents.addEventListener("click", () => {
+      download("/api/export/students.csv", "学生出勤汇总");
+    });
+  }
+
+  $("[data-download]").forEach((link) => {
       link.addEventListener("click", (event) => {
         event.preventDefault();
         download(link.getAttribute("href"), link.dataset.download + ".csv");
