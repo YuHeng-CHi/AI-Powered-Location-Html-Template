@@ -81,6 +81,8 @@ QJsonObject checkinResultJson(const checkin::Result &result)
 
 // 下面两个函数在本块之后定义，这里先声明
 QString normalizeWpsStatus(const QString &text);
+QString resolvePersonToStudentNo(const ApiContext &context, const QString &rawPerson,
+                                 QString *errorReason);
 HttpResponse importWpsCheckins(const ApiContext &context, const HttpRequest &request,
                                const ApiCaller &caller, const QJsonObject &body);
 
@@ -176,7 +178,7 @@ QString findBindCode(const QJsonValue &value)
 HttpResponse handleWpsWebhook(const ApiContext &context, const HttpRequest &request)
 {
     // 留痕：WPS 那边配置失败时，可以从运行日志里看到它到底发了什么
-    qInfo().noquote() << QStringLiteral("wps webhook: %1 %2 ct=%3 body=%4")
+    qInfo().noquote() << QStringLiteral("📥 WPS 推送: %1 %2 ct=%3 body=%4")
                              .arg(request.method, request.path,
                                   request.header(QStringLiteral("content-type")))
                              .arg(QString::fromUtf8(request.body).left(1500));
@@ -269,9 +271,26 @@ HttpResponse handleWpsWebhook(const ApiContext &context, const HttpRequest &requ
     QHash<QString, QString> fields;
     collectWpsFields(body, &fields);
 
-    const QString studentNo = pickWpsField(fields, {QStringLiteral("学号"),
-                                                    QStringLiteral("studentNo"),
-                                                    QStringLiteral("学号/工号")});
+    QString studentNo = pickWpsField(fields, {QStringLiteral("学号"),
+                                              QStringLiteral("studentNo"),
+                                              QStringLiteral("学号/工号")});
+    // 新表单只有一个「打卡人信息」字段：学号或姓名都行
+    if (studentNo.isEmpty()) {
+        const QString person = pickWpsField(fields, {QStringLiteral("打卡人信息"),
+                                                     QStringLiteral("签到人"),
+                                                     QStringLiteral("打卡人"),
+                                                     QStringLiteral("姓名")});
+        if (!person.isEmpty()) {
+            QString personError;
+            studentNo = resolvePersonToStudentNo(context, person, &personError);
+            if (studentNo.isEmpty()) {
+                qWarning().noquote() << "wps webhook: 打卡人解析失败：" << personError;
+                return badRequest(personError.isEmpty()
+                                      ? QStringLiteral("打卡人信息无法识别")
+                                      : personError);
+            }
+        }
+    }
     if (studentNo.isEmpty() && fields.isEmpty()) {
         // 探活请求（没有字段）：返回 200，让 WPS 认为地址可达
         return jsonOk({{QStringLiteral("service"), QStringLiteral("wps-webhook")},
@@ -284,7 +303,8 @@ HttpResponse handleWpsWebhook(const ApiContext &context, const HttpRequest &requ
     }
 
     const QString name = pickWpsField(fields, {QStringLiteral("姓名"), QStringLiteral("name")});
-    const QString statusText = pickWpsField(fields, {QStringLiteral("今日状态"),
+    const QString statusText = pickWpsField(fields, {QStringLiteral("本次考勤"),
+                                                     QStringLiteral("今日状态"),
                                                      QStringLiteral("签到状态"),
                                                      QStringLiteral("状态"),
                                                      QStringLiteral("status")});
@@ -353,10 +373,58 @@ HttpResponse handleWpsWebhook(const ApiContext &context, const HttpRequest &requ
     return result;
 }
 
+/// 把「打卡人信息」解析成学号。
+/// 表单只留一个字段，学生填学号或姓名都行：
+///   - 纯数字（>=6 位）→ 当学号
+///   - 其它 → 按姓名在名单里精确匹配
+/// 返回空字符串表示解析失败，原因写进 errorReason。
+QString resolvePersonToStudentNo(const ApiContext &context, const QString &rawPerson,
+                                 QString *errorReason)
+{
+    const QString person = rawPerson.trimmed();
+    if (person.isEmpty())
+        return {};
+
+    static const QRegularExpression digits(QStringLiteral("^[0-9]{6,}$"));
+    if (digits.match(person).hasMatch())
+        return person;
+
+    QVector<StudentRow> students;
+    QString dbError;
+    if (!context.repository->listStudents(QString(), &students, &dbError)) {
+        if (errorReason)
+            *errorReason = QStringLiteral("读取名单失败");
+        return {};
+    }
+
+    const QString target = person.simplified();
+    QString matched;
+    for (const StudentRow &student : students) {
+        if (student.name.trimmed() != target)
+            continue;
+        if (!matched.isEmpty()) {
+            if (errorReason)
+                *errorReason = QStringLiteral("名单里有重名「%1」，请改填学号").arg(target);
+            return {};
+        }
+        matched = student.studentNo;
+    }
+    if (matched.isEmpty() && errorReason)
+        *errorReason = QStringLiteral("名单里没有「%1」").arg(target);
+    return matched;
+}
+
 /// WPS 表单里的状态词 → 系统状态码。
 QString normalizeWpsStatus(const QString &text)
 {
     const QString value = text.trimmed();
+    // 已经是状态码就直接放过：调用链里会出现「归一化 -> 再归一化」，
+    // 第二次遇到 leave/late 这类英文码时不该再走中文关键词匹配。
+    static const QStringList knownCodes = {
+        QStringLiteral("present"), QStringLiteral("late"), QStringLiteral("early"),
+        QStringLiteral("absent"),  QStringLiteral("leave")};
+    if (knownCodes.contains(value.toLower()))
+        return value.toLower();
     if (value.contains(QStringLiteral("请假")) || value.contains(QStringLiteral("病假"))
         || value.contains(QStringLiteral("事假")))
         return QStringLiteral("leave");
@@ -400,9 +468,10 @@ HttpResponse importWpsCheckins(const ApiContext &context, const HttpRequest &req
     const QVector<QStringList> fields = {
         headerAliases({"studentNo", "学号"}),
         headerAliases({"name", "姓名"}),
-        headerAliases({"status", "签到状态", "状态", "考勤状态"}),
+        headerAliases({"status", "本次考勤", "签到状态", "状态", "考勤状态"}),
         headerAliases({"submittedAt", "提交时间", "签到时间"}),
-        headerAliases({"note", "备注"}),
+        headerAliases({"note", "备注", "请假事由"}),
+        headerAliases({"person", "打卡人信息", "签 到 人", "签到人"}),
     };
 
     QJsonArray rows;
@@ -420,8 +489,12 @@ HttpResponse importWpsCheckins(const ApiContext &context, const HttpRequest &req
     // extractRows 返回的是「按别名命名的对象数组」，不是二维数组
     for (const QJsonValue &value : rows) {
         const QJsonObject row = value.toObject();
-        const QString studentNo = row.value(QStringLiteral("studentNo")).toString().trimmed();
+        QString studentNo = row.value(QStringLiteral("studentNo")).toString().trimmed();
         const QString name = row.value(QStringLiteral("name")).toString().trimmed();
+        const QString person = row.value(QStringLiteral("person")).toString().trimmed();
+        QString personError;
+        if (!person.isEmpty())
+            studentNo = resolvePersonToStudentNo(context, person, &personError);
         const QString status = normalizeWpsStatus(row.value(QStringLiteral("status")).toString());
         const QString submittedAt = row.value(QStringLiteral("submittedAt")).toString().trimmed();
         const QString note = row.value(QStringLiteral("note")).toString().trimmed();
@@ -434,7 +507,9 @@ HttpResponse importWpsCheckins(const ApiContext &context, const HttpRequest &req
         if (studentNo.isEmpty()) {
             rejected++;
             detail.insert(QStringLiteral("outcome"), QStringLiteral("rejected"));
-            detail.insert(QStringLiteral("message"), QStringLiteral("缺少学号"));
+            detail.insert(QStringLiteral("message"),
+                          personError.isEmpty() ? QStringLiteral("缺少打卡人信息")
+                                                : personError);
             details.append(detail);
             continue;
         }
