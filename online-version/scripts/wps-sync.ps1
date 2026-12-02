@@ -46,8 +46,8 @@ $base = 'http://127.0.0.1:' + $Port
 
 function Login {
     $body = @{ username = 'admin'; password = $AdminPassword } | ConvertTo-Json
-    $login = Expand-ApiEnvelope (Invoke-RestMethod ($base + '/api/auth/login') -Method Post -ContentType 'application/json; charset=utf-8' -Body $body
-    return $resp.token
+    $login = Expand-ApiEnvelope (Invoke-RestMethod ($base + '/api/auth/login') -Method Post -ContentType 'application/json; charset=utf-8' -Body $body)
+    return $login.token
 }
 
 function Resolve-CsvPath([string]$path) {
@@ -90,7 +90,7 @@ function SyncOnce([string]$csvPath, $headers) {
 
     try {
         $result = Expand-ApiEnvelope (Invoke-RestMethod ($base + '/api/integrations/wps/import') -Method Post `
-            -ContentType 'application/json; charset=utf-8' -Headers $headers -Body ($payload | ConvertTo-Json -Depth 5)
+            -ContentType 'application/json; charset=utf-8' -Headers $headers -Body ($payload | ConvertTo-Json -Depth 5))
     } catch {
         $msg = $_.Exception.Message
         try { $sr = New-Object System.IO.StreamReader($_.Exception.Response.GetResponseStream()); $msg = $sr.ReadToEnd() } catch { }
