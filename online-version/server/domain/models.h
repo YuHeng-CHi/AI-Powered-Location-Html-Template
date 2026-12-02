@@ -63,6 +63,7 @@ struct SessionRow
     int early = 0;
     int absent = 0;
     int leave = 0;
+    int special = 0;  ///< 特殊情况（备注）
     double rate = 0.0;
     QString avgTime;
     int weekday = 0;   ///< 0=周一 … 6=周日

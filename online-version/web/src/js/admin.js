@@ -15,6 +15,7 @@
     early: "早退",
     absent: "缺勤",
     leave: "请假",
+    special: "特殊情况",
   };
 
   const state = {

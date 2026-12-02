@@ -29,6 +29,14 @@ int weekdayFromIsoDate(const QString &isoDate)
     return date.dayOfWeek() - 1;
 }
 
+double StatusCounts::absentRate() const
+{
+    const int denominator = total() - leave - special;
+    if (denominator <= 0)
+        return 0.0;
+    return roundOne(absent * 100.0 / denominator);
+}
+
 double StatusCounts::rate() const
 {
     const int sum = total();
@@ -39,7 +47,7 @@ QStringList statusKeys()
 {
     static const QStringList keys = {
         QStringLiteral("present"), QStringLiteral("late"), QStringLiteral("early"),
-        QStringLiteral("absent"), QStringLiteral("leave"),
+        QStringLiteral("leave"),    QStringLiteral("special"), QStringLiteral("absent"),
     };
     return keys;
 }
@@ -52,7 +60,7 @@ bool isValidStatus(const QString &status)
 int statusRank(const QString &status)
 {
     if (status == QLatin1String("present"))
-        return 4;
+        return 5;
     if (status == QLatin1String("late"))
         return 3;
     if (status == QLatin1String("early"))

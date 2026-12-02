@@ -186,7 +186,7 @@ CREATE TABLE IF NOT EXISTS checkin_sessions (
     window_start TEXT    NOT NULL DEFAULT '',
     window_end   TEXT    NOT NULL DEFAULT '',
     classroom_id INTEGER NOT NULL DEFAULT 0,
-    CHECK (present + late + early + absent + leave_count = total)
+    special_count INTEGER NOT NULL DEFAULT 0
 ))sql"),
         QStringLiteral(R"sql(
 CREATE TABLE IF NOT EXISTS attendance_records (
@@ -368,6 +368,47 @@ CREATE TABLE IF NOT EXISTS wps_forms (
                 insert.addBindValue(QDateTime::currentDateTime().toString(Qt::ISODate));
                 if (!insert.exec())
                     return false;
+            }
+        }
+    }
+
+    // 特殊情况状态引入后，旧的 CHECK 约束会让统计更新失败：重建一次表
+    {
+        QSqlQuery flagQuery(database);
+        bool migrated = false;
+        if (flagQuery.exec(QStringLiteral(
+                "SELECT value FROM settings WHERE key = 'migrate.special_count'"))
+            && flagQuery.next())
+            migrated = true;
+        if (!migrated) {
+            const QStringList ddl = {
+                QStringLiteral("CREATE TABLE IF NOT EXISTS checkin_sessions_new ("
+                               "id INTEGER PRIMARY KEY AUTOINCREMENT, date TEXT NOT NULL UNIQUE, "
+                               "course TEXT NOT NULL, total INTEGER NOT NULL, present INTEGER NOT NULL, "
+                               "late INTEGER NOT NULL, early INTEGER NOT NULL, absent INTEGER NOT NULL, "
+                               "leave_count INTEGER NOT NULL DEFAULT 0, rate REAL NOT NULL, "
+                               "avg_time TEXT NOT NULL DEFAULT '', weekday INTEGER NOT NULL DEFAULT 0, "
+                               "realtime INTEGER NOT NULL DEFAULT 0, window_start TEXT NOT NULL DEFAULT '', "
+                               "window_end TEXT NOT NULL DEFAULT '', classroom_id INTEGER NOT NULL DEFAULT 0, "
+                               "special_count INTEGER NOT NULL DEFAULT 0)"),
+                QStringLiteral("INSERT OR IGNORE INTO checkin_sessions_new "
+                               "(id, date, course, total, present, late, early, absent, leave_count, "
+                               " rate, avg_time, weekday, realtime, window_start, window_end, classroom_id) "
+                               "SELECT id, date, course, total, present, late, early, absent, leave_count, "
+                               " rate, avg_time, weekday, realtime, window_start, window_end, classroom_id "
+                               "FROM checkin_sessions"),
+                QStringLiteral("DROP TABLE checkin_sessions"),
+                QStringLiteral("ALTER TABLE checkin_sessions_new RENAME TO checkin_sessions"),
+                QStringLiteral("INSERT OR REPLACE INTO settings(key, value) "
+                               "VALUES('migrate.special_count', '1')"),
+            };
+            for (const QString &sql : ddl) {
+                QSqlQuery q(database);
+                if (!q.exec(sql)) {
+                    if (errorMessage)
+                        *errorMessage = QStringLiteral("升级场次表失败：") + q.lastError().text();
+                    return false;
+                }
             }
         }
     }

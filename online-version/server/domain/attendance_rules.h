@@ -35,13 +35,16 @@ struct StatusCounts
     int early = 0;
     int absent = 0;
     int leave = 0;
+    int special = 0;  ///< 特殊情况（备注）
 
-    int total() const { return present + late + early + absent + leave; }
+    int total() const { return present + late + early + absent + leave + special; }
+    /// 缺席率 = 缺席 / (应到 - 请假 - 特殊情况)，分母为 0 时返回 0
+    double absentRate() const;
     /// 出勤率 = 正常到场 / 应到（与历史口径一致）。
     double rate() const;
 };
 
-/// 五态状态白名单（顺序即 UI 下拉顺序）。
+/// 状态白名单（顺序即 UI 下拉顺序）。
 QStringList statusKeys();
 bool isValidStatus(const QString &status);
 

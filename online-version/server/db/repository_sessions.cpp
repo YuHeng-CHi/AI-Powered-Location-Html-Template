@@ -267,6 +267,8 @@ bool Repository::recomputeSession(qint64 id, QString *error)
             stats.absent = count;
         else if (status == QLatin1String("leave"))
             stats.leave = count;
+        else if (status == QLatin1String("special"))
+            stats.special = count;
     }
     stats.rate = stats.total > 0 ? roundOne(stats.present * 100.0 / stats.total) : 0.0;
     return applySessionStats(id, stats, error);
@@ -277,13 +279,14 @@ bool Repository::applySessionStats(qint64 sessionId, const SessionRow &stats, QS
     QSqlQuery query(connection());
     query.prepare(QStringLiteral(
         "UPDATE checkin_sessions SET total = ?, present = ?, late = ?, early = ?, absent = ?, "
-        "leave_count = ?, rate = ? WHERE id = ?"));
+        "leave_count = ?, special_count = ?, rate = ? WHERE id = ?"));
     query.addBindValue(stats.total);
     query.addBindValue(stats.present);
     query.addBindValue(stats.late);
     query.addBindValue(stats.early);
     query.addBindValue(stats.absent);
     query.addBindValue(stats.leave);
+    query.addBindValue(stats.special);
     query.addBindValue(stats.rate);
     query.addBindValue(sessionId);
     if (!query.exec()) {

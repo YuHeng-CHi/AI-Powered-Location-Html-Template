@@ -385,14 +385,29 @@ HttpResponse handleWpsWebhook(const ApiContext &context, const HttpRequest &requ
         return badRequest(QStringLiteral("推送数据为空"));
     }
 
-    const QString statusText = pickWpsField(fields, {QStringLiteral("本次考勤"),
+    const QString statusText = pickWpsField(fields, {QStringLiteral("你的状态"),
+                                                     QStringLiteral("本次考勤"),
                                                      QStringLiteral("今日状态"),
                                                      QStringLiteral("签到状态"),
                                                      QStringLiteral("状态"),
                                                      QStringLiteral("status")});
-    const QString note = pickWpsField(fields, {QStringLiteral("备注"),
-                                                QStringLiteral("请假事由"),
-                                                QStringLiteral("请假原因")});
+    // WPS 的「其他__」式选项，值形如「备注: 去看演唱会」——
+    // 冒号前面是选项名（状态），后面是用户填的文字（备注）
+    QString statusWord = statusText;
+    QString noteFromStatus;
+    for (const QChar sep : {QChar(':'), QChar(0xFF1A)}) {
+        const int idx = statusText.indexOf(sep);
+        if (idx > 0) {
+            statusWord = statusText.left(idx).trimmed();
+            noteFromStatus = statusText.mid(idx + 1).trimmed();
+            break;
+        }
+    }
+    QString note = pickWpsField(fields, {QStringLiteral("备注"),
+                                         QStringLiteral("请假事由"),
+                                         QStringLiteral("请假原因")});
+    if (note.isEmpty())
+        note = noteFromStatus;
 
     // ---- 落暂存池：不直接写考勤 ----
     // 一张表单可以连续签到多节课：推送先进暂存，老师（或空闲 30 分钟后）
@@ -404,7 +419,7 @@ HttpResponse handleWpsWebhook(const ApiContext &context, const HttpRequest &requ
     QString stageError;
     // aid = WPS 答卷 id：同一条答卷被修改时用它定位并原地更新
     const QString answerId = body.value(QStringLiteral("aid")).toString().trimmed();
-    if (!context.staging->stage(answerId, person, normalizeWpsStatus(statusText), note,
+    if (!context.staging->stage(answerId, person, normalizeWpsStatus(statusWord), note,
                                 QString::fromUtf8(QJsonDocument(body).toJson(QJsonDocument::Compact)),
                                 &staged, &stageError)) {
         return badRequest(stageError);
@@ -507,6 +522,8 @@ QString normalizeWpsStatus(const QString &text)
         QStringLiteral("absent"),  QStringLiteral("leave")};
     if (knownCodes.contains(value.toLower()))
         return value.toLower();
+    if (value.contains(QStringLiteral("备注")) || value.contains(QStringLiteral("特殊")))
+        return QStringLiteral("special");
     if (value.contains(QStringLiteral("请假")) || value.contains(QStringLiteral("病假"))
         || value.contains(QStringLiteral("事假")))
         return QStringLiteral("leave");
