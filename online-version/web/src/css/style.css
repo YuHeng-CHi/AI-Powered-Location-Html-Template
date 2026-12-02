@@ -311,6 +311,18 @@ main {
   z-index: 2;
 }
 
+/* 滚动性能：避免弹性回弹与整页重排，提升上下翻动手感 */
+html {
+  overscroll-behavior-y: none;
+  scroll-behavior: auto;
+}
+#buildingImg.building-scene,
+.sky-canvas-wrap,
+canvas {
+  will-change: transform;
+  backface-visibility: hidden;
+}
+
 /* 入场动画 */
 .reveal {
   opacity: 0;

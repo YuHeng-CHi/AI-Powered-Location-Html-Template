@@ -1,4 +1,4 @@
-﻿#include "service/integration_service.h"
+#include "service/integration_service.h"
 #include "service/checkin_service.h"
 #include "main_window.h"
 
@@ -76,18 +76,15 @@ QFrame *makeStatCard(const QString &title, const QString &hint, QLabel **valueLa
     layout->setSpacing(2);
 
     auto *titleLabel = new QLabel(title, card);
-    titleLabel->setStyleSheet(QStringLiteral("color:%1;font-size:12px;font-weight:600;")
-                                  .arg(QString::fromLatin1(theme::kInk2)));
+    titleLabel->setObjectName(QStringLiteral("statTitle"));
     layout->addWidget(titleLabel);
 
     auto *value = new QLabel(QStringLiteral("—"), card);
-    value->setStyleSheet(QStringLiteral("color:%1;font-size:26px;font-weight:800;")
-                             .arg(QString::fromLatin1(theme::kInk)));
+    value->setObjectName(QStringLiteral("statValue"));
     layout->addWidget(value);
 
     auto *hintLabel = new QLabel(hint, card);
-    hintLabel->setStyleSheet(QStringLiteral("color:%1;font-size:11px;")
-                                 .arg(QString::fromLatin1(theme::kInk3)));
+    hintLabel->setObjectName(QStringLiteral("statHint"));
     layout->addWidget(hintLabel);
 
     if (valueLabel)
@@ -157,7 +154,7 @@ void MainWindow::buildUi(const AppSettings &settings)
     root->setSpacing(10);
 
     // ---------------- 顶部工具条 ----------------
-    auto *header = new QWidget(central);
+    auto *header = new QFrame(central);
     header->setObjectName(QStringLiteral("card"));
     auto *headerLayout = new QHBoxLayout(header);
     headerLayout->setContentsMargins(16, 10, 14, 10);
@@ -237,6 +234,7 @@ void MainWindow::buildUi(const AppSettings &settings)
     m_tabs->addTab(buildOverviewPage(), QStringLiteral("看板"));
 
     m_recordsTabs = new QTabWidget(m_tabs);
+    m_recordsTabs->setObjectName(QStringLiteral("subTabs"));
     m_sessionsPage = new SessionsPage(m_recordsTabs);
     m_recordsTabs->addTab(m_sessionsPage, QStringLiteral("场次"));
     m_attendancePage = new AttendancePage(m_recordsTabs);
@@ -250,6 +248,7 @@ void MainWindow::buildUi(const AppSettings &settings)
     m_tabs->addTab(m_studentsPage, QStringLiteral("学生"));
 
     m_systemTabs = new QTabWidget(m_tabs);
+    m_systemTabs->setObjectName(QStringLiteral("subTabs"));
     m_usersPage = new UsersPage(m_systemTabs);
     m_systemTabs->addTab(m_usersPage, QStringLiteral("后台用户"));
     m_databasePage = new DatabaseBrowser(m_systemTabs);

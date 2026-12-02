@@ -126,6 +126,33 @@ QTabBar::tab:selected {
     border-bottom-color: #ffffff;
 }
 
+/* 嵌套子页签（签到记录/系统内部）：弱化为下划线式，与顶级页签拉开层级 */
+QTabWidget#subTabs::pane {
+    border: 0;
+    background: transparent;
+    top: 0;
+}
+QTabWidget#subTabs QTabBar::tab {
+    padding: 6px 12px;
+    margin-right: 2px;
+    border: 0;
+    border-bottom: 2px solid transparent;
+    border-radius: 0;
+    color: #5b748c;
+    font-size: 12px;
+    font-weight: 600;
+}
+QTabWidget#subTabs QTabBar::tab:hover { color: #1e3a52; background: transparent; }
+QTabWidget#subTabs QTabBar::tab:selected {
+    background: transparent;
+    color: #1f7a6e;
+    border: 0;
+    border-bottom: 2px solid #2a9d8f;
+}
+
+/* 键盘焦点环：描边提示当前焦点 */
+QPushButton:focus { border-color: #5aa9e6; }
+
 /* ---------- 表格 ---------- */
 QTableView, QTreeView {
     background: #ffffff;
@@ -176,8 +203,17 @@ QFrame#card {
 QFrame#statCard {
     background: #ffffff;
     border: 1px solid #dbe6f0;
+    border-left: 3px solid #2a9d8f;
     border-radius: 12px;
 }
+QLabel#statTitle { color: #5b748c; font-size: 12px; font-weight: 600; }
+QLabel#statValue {
+    color: #1e3a52;
+    font-size: 26px;
+    font-weight: 800;
+    font-family: "Cascadia Mono", "JetBrains Mono", "Consolas", monospace;
+}
+QLabel#statHint { color: #93a9bd; font-size: 11px; }
 QGroupBox {
     border: 1px solid #dbe6f0;
     border-radius: 12px;
@@ -199,7 +235,13 @@ QScrollBar::handle:vertical:hover { background: #a9c4da; }
 QScrollBar:horizontal { background: transparent; height: 10px; margin: 2px; }
 QScrollBar::handle:horizontal { background: #c9dbe9; border-radius: 5px; min-width: 28px; }
 QScrollBar::add-line, QScrollBar::sub-line { width: 0; height: 0; }
-QStatusBar { background: #ffffff; border-top: 1px solid #dbe6f0; color: #5b748c; }
+QStatusBar {
+    background: #ffffff;
+    border-top: 1px solid #dbe6f0;
+    color: #5b748c;
+    padding: 3px 12px;
+    font-size: 12px;
+}
 QStatusBar::item { border: 0; }
 QPlainTextEdit#logView {
     background: #0f1720;

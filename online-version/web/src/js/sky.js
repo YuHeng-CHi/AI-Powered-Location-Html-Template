@@ -528,6 +528,12 @@
       ctx.clearRect(0, 0, vw, vh);
       if (rctx) rctx.clearRect(0, 0, roofW, roofH);
 
+      if (!REDUCED && scrollPaused) {
+        // 滚动中就跳过本帧的重绘，只保留循环本身（开销极低）
+        requestAnimationFrame(frame);
+        return;
+      }
+
       if (!REDUCED) {
         if (mode === "rain") updateRain(dt, t);
         else if (mode === "snow") updateSnow(dt, t);
@@ -557,6 +563,24 @@
     ensureRoofCanvas();
     resize();
     window.addEventListener("resize", resize);
+
+    // 滚动时暂停天空动画：整屏 canvas 每帧重绘会抢走合成器预算，
+    // 表现为页面上下翻动“发涩”。滚停 180ms 后自动恢复。
+    let scrollPaused = false;
+    let scrollTimer = 0;
+    window.addEventListener(
+      "scroll",
+      () => {
+        scrollPaused = true;
+        clearTimeout(scrollTimer);
+        scrollTimer = setTimeout(() => {
+          scrollPaused = false;
+          lastT = performance.now();
+        }, 180);
+      },
+      { passive: true }
+    );
+
     requestAnimationFrame(frame);
 
     return {
