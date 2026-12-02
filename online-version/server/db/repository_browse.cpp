@@ -28,6 +28,35 @@ namespace ov {
 
 using namespace detail;
 
+namespace {
+
+/// 允许后台「数据库」页浏览的表白名单。
+/// 只读展示用：不在名单里的表一律拒绝，避免将来新增内部表被意外暴露。
+const QStringList &browsableTables()
+{
+    static const QStringList tables = {
+        QStringLiteral("students"),
+        QStringLiteral("checkin_sessions"),
+        QStringLiteral("attendance_records"),
+        QStringLiteral("checkin_events"),
+        QStringLiteral("session_seats"),
+        QStringLiteral("users"),
+        QStringLiteral("api_tokens"),
+        QStringLiteral("identities"),
+        QStringLiteral("wps_forms"),
+        QStringLiteral("wps_staging"),
+        QStringLiteral("settings"),
+        QStringLiteral("audit_log"),
+    };
+    return tables;
+}
+
+bool isBrowsable(const QString &table)
+{
+    return browsableTables().contains(table);
+}
+
+} // namespace
 
 // ============================================================
 // 数据库可视化
@@ -43,14 +72,19 @@ QStringList Repository::tableNames(QString *error) const
         return {};
     }
     QStringList names;
-    while (query.next())
-        names.append(query.value(0).toString());
+    while (query.next()) {
+        const QString name = query.value(0).toString();
+        if (isBrowsable(name))
+            names.append(name);
+    }
     return names;
 }
 
 bool Repository::tableExists(const QString &table) const
 {
-    return !table.isEmpty() && tableNames(nullptr).contains(table);
+    if (!isBrowsable(table))
+        return false;
+    return tableNames(nullptr).contains(table);
 }
 
 bool Repository::tableSchema(const QString &table, QJsonArray *out, QString *error) const
