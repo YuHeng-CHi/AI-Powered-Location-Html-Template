@@ -147,3 +147,22 @@ INTEGRATION_INVALID_TOKEN INTERNAL_ERROR
 3. 入场动画 0.6s → 0.32s，位移 18px → 12px
 
 > S1~S5 按表逐步执行，每阶段跑冒烟 + 审核测试后再合入。
+
+---
+
+## 六、实施进度（滚动更新）
+
+| 阶段 | 内容 | 状态 | 说明 |
+| --- | --- | --- | --- |
+| S0 | 滚动性能 | 已完成 | 滚动暂停天空动画 + 合成提示 |
+| S1 | ports 抽象 / 错误码 | 已完成 | `core/error_codes.h`、`ports/i_form_provider.h`、`ports/i_attendance_repository.h` |
+| S2 | 前端 core/entries 结构 | 已完成 | `core/{dom,format,http}.js` + 三页单入口（admin.html 已修正为真正走模块） |
+| S3 | API 包络统一 | 已完成 | 全部业务接口 `{ok,data,error}`；登录/注册因 Set-Cookie 保留平铺；测试与脚本已适配 |
+| S4 | 大文件拆分 | 已完成 | 后端 `routes_checkin.cpp` 1718 → 220（+rooms 457 / wps 652 / helpers）；前端 `admin.js` 1714 → 1496（弹窗与工具并入 `features/admin/util.js`） |
+| S5 | 注释与命名统一 | 待开始 | 逐步补齐文件头与契约注释 |
+
+### 已知例外与后续
+
+- 登录/注册保持平铺响应（需在同一响应上挂 Set-Cookie）。
+- `admin.js` 仍承载 10 个视图的业务逻辑，后续可按视图继续拆到 `features/admin/*.js`。
+- 前端页面约定：全局库（charts/sky）用经典脚本，页面逻辑一律 ES Module 单入口。
