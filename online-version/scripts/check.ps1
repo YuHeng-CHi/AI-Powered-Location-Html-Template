@@ -24,6 +24,10 @@ function Step([string]$name) {
     Write-Host ("===== " + $name + " =====") -ForegroundColor Cyan
 }
 
+# 记录审核站初始状态：自检结束时恢复，避免自检把正式站点停掉
+$reviewWasRunning = [bool](Get-NetTCPConnection -LocalPort 80 -State Listen -ErrorAction SilentlyContinue)
+$reviewVbs = Join-Path ([Environment]::GetFolderPath('Startup')) 'ZaiXueXiDeYu-ReviewSite.vbs'
+
 Step "1/6 停止旧进程"
 & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot "stop-all.ps1") | Out-Null
 Start-Sleep -Seconds 2
@@ -84,4 +88,13 @@ if (-not $SkipUI) {
 
 Write-Host ""
 Write-Host "全部通过：构建 + 前端语法 + 冒烟 + 审核模式 + UI 回归" -ForegroundColor Green
+
+# 恢复审核站（自检会停掉所有服务；如果开始时它在跑，就重新拉起来）
+if ($reviewWasRunning -and (Test-Path $reviewVbs)) {
+    if (-not (Get-NetTCPConnection -LocalPort 80 -State Listen -ErrorAction SilentlyContinue)) {
+        Start-Process -FilePath 'wscript.exe' -ArgumentList ('"' + $reviewVbs + '"') -WindowStyle Hidden
+        Start-Sleep -Seconds 6
+        Write-Host ("恢复审核站: " + [bool](Get-NetTCPConnection -LocalPort 80 -State Listen -ErrorAction SilentlyContinue)) -ForegroundColor DarkGray
+    }
+}
 exit 0
