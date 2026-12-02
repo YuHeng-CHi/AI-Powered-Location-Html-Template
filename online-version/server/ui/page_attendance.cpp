@@ -55,7 +55,9 @@ AttendancePage::AttendancePage(QWidget *parent)
     layout->addWidget(m_meta);
 
     m_table = new QTableWidget(this);
-    prepareTable(m_table, {QStringLiteral("学号"), QStringLiteral("姓名"), QStringLiteral("考勤状态")});
+    prepareTable(m_table, {QStringLiteral("学号"), QStringLiteral("姓名"),
+                           QStringLiteral("考勤状态"), QStringLiteral("备注")});
+    m_table->setEditTriggers(QAbstractItemView::NoEditTriggers);
     layout->addWidget(m_table, 1);
 
     connect(m_session, QOverload<int>::of(&QComboBox::currentIndexChanged), this,
@@ -64,7 +66,7 @@ AttendancePage::AttendancePage(QWidget *parent)
     connect(m_save, &QPushButton::clicked, this, &AttendancePage::onSave);
     connect(allPresent, &QPushButton::clicked, this, [this]() { onMarkAll(0); });
     connect(allAbsent, &QPushButton::clicked, this, [this]() { onMarkAll(3); });
-    connect(allLeave, &QPushButton::clicked, this, [this]() { onMarkAll(4); });
+    connect(allLeave, &QPushButton::clicked, this, [this]() { onMarkAll(1); });
 }
 
 void AttendancePage::setRepository(Repository *repository)
@@ -162,6 +164,16 @@ void AttendancePage::loadAttendance(qint64 sessionId)
             refreshMeta();
         });
         m_table->setCellWidget(i, 2, combo);
+
+        // 备注：用来区分「特殊情况」这类需要说明的记录
+        auto *noteEdit = new QLineEdit(m_table);
+        noteEdit->setPlaceholderText(QStringLiteral("备注（可留空）"));
+        noteEdit->setText(row.note);
+        connect(noteEdit, &QLineEdit::textEdited, this, [this]() {
+            m_dirty = true;
+            m_save->setEnabled(true);
+        });
+        m_table->setCellWidget(i, 3, noteEdit);
     }
     // 学号/姓名均分剩余宽度，状态列固定宽度，避免单元格里的下拉框被拉成一条长条
     auto *header = m_table->horizontalHeader();
@@ -169,7 +181,8 @@ void AttendancePage::loadAttendance(qint64 sessionId)
     header->setSectionResizeMode(0, QHeaderView::Stretch);
     header->setSectionResizeMode(1, QHeaderView::Stretch);
     header->setSectionResizeMode(2, QHeaderView::Fixed);
-    m_table->setColumnWidth(2, 220);
+    header->setSectionResizeMode(3, QHeaderView::Stretch);
+    m_table->setColumnWidth(2, 200);
     refreshMeta();
 }
 
@@ -235,6 +248,18 @@ void AttendancePage::onSave()
     if (!m_repository->setAttendanceBatch(m_sessionId, updates, &error)) {
         notify(this, QStringLiteral("保存失败"), error);
         return;
+    }
+
+    // 备注单独写：状态用批量更新，备注逐条覆盖
+    for (int i = 0; i < m_rows.size(); ++i) {
+        auto *noteEdit = qobject_cast<QLineEdit *>(m_table->cellWidget(i, 3));
+        if (!noteEdit)
+            continue;
+        if (!m_repository->setAttendanceNote(m_sessionId, m_rows.at(i).studentId,
+                                             noteEdit->text().trimmed(), &error)) {
+            notify(this, QStringLiteral("备注保存失败"), error);
+            return;
+        }
     }
 
     // 保存后按统计重算的结果刷新提示，并把下拉框重新对齐数据库
