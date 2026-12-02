@@ -36,7 +36,7 @@ void registerAdminUserRoutes(Router &router, ApiContext &context)
         QJsonObject payload;
         payload.insert(QStringLiteral("users"), array);
         payload.insert(QStringLiteral("total"), array.size());
-        return jsonOk(payload);
+        return okDual(payload);
     });
 
     router.add(QStringLiteral("POST"), QStringLiteral("/api/admin/users"),
@@ -68,7 +68,7 @@ void registerAdminUserRoutes(Router &router, ApiContext &context)
         row.id = newId;
         QJsonObject payload;
         payload.insert(QStringLiteral("user"), api::toJson(row));
-        return jsonOk(payload);
+        return okDual(payload);
     });
 
     router.add(QStringLiteral("PATCH"), QStringLiteral("/api/admin/users/:id"),
@@ -112,7 +112,7 @@ void registerAdminUserRoutes(Router &router, ApiContext &context)
 
         QJsonObject payload;
         payload.insert(QStringLiteral("user"), api::toJson(row));
-        return jsonOk(payload);
+        return okDual(payload);
     });
 
     router.add(QStringLiteral("POST"), QStringLiteral("/api/admin/users/:id/password"),
