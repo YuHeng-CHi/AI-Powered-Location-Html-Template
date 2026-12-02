@@ -91,6 +91,42 @@ bool Repository::listStaging(int limit, bool onlyUnarchived, QVector<StagingRow>
     return true;
 }
 
+bool Repository::stagingById(qint64 id, StagingRow *out, QString *error) const
+{
+    if (!out)
+        return false;
+    QSqlQuery query(connection());
+    query.prepare(QStringLiteral("SELECT %1 FROM wps_staging WHERE id = ?")
+                      .arg(QString::fromLatin1(kStagingColumns)));
+    query.addBindValue(id);
+    if (!query.exec()) {
+        setError(error, QStringLiteral("读取暂存记录失败："), query);
+        return false;
+    }
+    if (!query.next())
+        return false;
+    *out = readStaging(query);
+    return true;
+}
+
+bool Repository::updateStagingStudent(qint64 id, const QString &studentNo, qint64 studentId,
+                                      const QString &studentName, QString *error)
+{
+    QSqlQuery query(connection());
+    query.prepare(QStringLiteral(
+        "UPDATE wps_staging SET student_no = ?, student_id = ?, outcome = 'staged', "
+        "message = '' WHERE id = ?"));
+    query.addBindValue(studentNo.isNull() ? QString::fromLatin1("") : studentNo);
+    query.addBindValue(studentId);
+    query.addBindValue(id);
+    if (!query.exec()) {
+        setError(error, QStringLiteral("修正暂存记录失败："), query);
+        return false;
+    }
+    Q_UNUSED(studentName);
+    return true;
+}
+
 bool Repository::latestStagingPush(QDateTime *out, bool *found, QString *error) const
 {
     if (found)

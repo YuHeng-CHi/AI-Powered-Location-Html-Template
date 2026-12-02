@@ -61,6 +61,10 @@ public:
     // ---- WPS 暂存池 ----
     bool insertStaging(const StagingRow &row, qint64 *newId, QString *error);
     bool listStaging(int limit, bool onlyUnarchived, QVector<StagingRow> *out, QString *error) const;
+    bool stagingById(qint64 id, StagingRow *out, QString *error) const;
+    /// 手工把一条暂存记录指向某个学生（用于「查无此人」的记录）
+    bool updateStagingStudent(qint64 id, const QString &studentNo, qint64 studentId,
+                              const QString &studentName, QString *error);
     bool latestStagingPush(QDateTime *out, bool *found, QString *error) const;
     /// 把指定记录标记为已归档到某场次；ids 为空表示全部未归档记录。
     bool markStagingArchived(const QVector<qint64> &ids, qint64 sessionId, QString *error);

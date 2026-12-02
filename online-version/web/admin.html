@@ -168,6 +168,27 @@
         </div>
       </header>
 
+      <!-- 待归档签到（WPS 推送先进暂存池） -->
+      <section class="panel" id="stagingPanel">
+        <div class="toolbar">
+          <strong style="min-width: 96px">待归档签到</strong>
+          <span id="stagingMeta" class="muted grow">加载中…</span>
+          <button type="button" class="btn btn-ghost btn-sm" id="btnStagingRefresh">刷新</button>
+          <button type="button" class="btn btn-primary btn-sm" id="btnStagingArchive" disabled>归档到当前场次</button>
+        </div>
+        <div class="table-wrap" style="overflow-x: auto">
+          <table class="data-table">
+            <thead><tr>
+              <th style="width: 150px">推送时间</th>
+              <th>打卡人</th>
+              <th>识别结果</th>
+              <th style="width: 90px">状态</th>
+              <th style="width: 130px">操作</th>
+            </tr></thead>
+            <tbody id="stagingBody"><tr><td colspan="5" class="muted">加载中…</td></tr></tbody>
+          </table>
+        </div>
+      </section>
       <section class="panel">
         <div class="toolbar">
           <select id="attSessionSelect" class="grow" aria-label="选择场次">
@@ -463,6 +484,6 @@
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
 <script src="src/js/api.js?v=2.2.1"></script>
-<script src="src/js/admin.js?v=2.2.1"></script>
+<script src="src/js/admin.js?v=2.2.2"></script>
 </body>
 </html>

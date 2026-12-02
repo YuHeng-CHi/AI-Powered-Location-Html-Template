@@ -898,12 +898,20 @@ void registerCheckinRoutes(Router &router, ApiContext &context)
 
         QJsonArray items;
         for (const StagingRow &row : rows) {
+            // 列表接口要带出学生姓名（暂存表只存 id/学号，不冗余姓名）
+            QString studentName = row.studentName;
+            if (studentName.isEmpty() && row.studentId > 0) {
+                StudentRow student;
+                QString lookupError;
+                if (context.repository->studentById(row.studentId, &student, &lookupError))
+                    studentName = student.name;
+            }
             QJsonObject item;
             item.insert(QStringLiteral("id"), QJsonValue(row.id));
             item.insert(QStringLiteral("person"), row.person);
             item.insert(QStringLiteral("studentNo"), row.studentNo);
             item.insert(QStringLiteral("studentId"), QJsonValue(row.studentId));
-            item.insert(QStringLiteral("studentName"), row.studentName);
+            item.insert(QStringLiteral("studentName"), studentName);
             item.insert(QStringLiteral("status"), row.status);
             item.insert(QStringLiteral("note"), row.note);
             item.insert(QStringLiteral("outcome"), row.outcome);
@@ -950,6 +958,44 @@ void registerCheckinRoutes(Router &router, ApiContext &context)
         QJsonObject payload;
         payload.insert(QStringLiteral("accepted"), accepted);
         payload.insert(QStringLiteral("sessionId"), QJsonValue(sessionId));
+        return jsonOk(payload);
+    });
+
+    // 手工认领：把「查无此人」的暂存记录指到某个学生
+    router.add(QStringLiteral("POST"), QStringLiteral("/api/admin/staging/:id/resolve"),
+               [context](const HttpRequest &request) -> HttpResponse {
+        const ApiCaller caller = resolveCaller(context, request);
+        HttpResponse error;
+        if (!requireAdmin(caller, &error))
+            return error;
+
+        const qint64 id = parseIdParam(request);
+        if (id < 0)
+            return badRequest(QStringLiteral("记录 id 无效"));
+
+        QJsonObject body;
+        if (!parseJsonObject(request, &body, &error))
+            return error;
+        const QString studentNo = body.value(QStringLiteral("studentNo")).toString().trimmed();
+        if (studentNo.isEmpty())
+            return badRequest(QStringLiteral("请提供 studentNo"));
+
+        StudentRow student;
+        QString dbError;
+        if (!context.repository->studentByNo(studentNo, &student, &dbError))
+            return notFoundResponse(QStringLiteral("学号 %1 不在名单里").arg(studentNo));
+
+        if (!context.repository->updateStagingStudent(id, student.studentNo, student.id,
+                                                      student.name, &dbError))
+            return internalError(dbError);
+
+        recordAudit(context, request, caller, QStringLiteral("staging.resolve"),
+                    QStringLiteral("暂存记录 #%1 认领为 %2").arg(id).arg(student.name));
+
+        QJsonObject payload;
+        payload.insert(QStringLiteral("id"), QJsonValue(id));
+        payload.insert(QStringLiteral("studentNo"), student.studentNo);
+        payload.insert(QStringLiteral("studentName"), student.name);
         return jsonOk(payload);
     });
 

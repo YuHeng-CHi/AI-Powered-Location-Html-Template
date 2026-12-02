@@ -27,6 +27,7 @@
     auditPage: { limit: 20, offset: 0, total: 0 },
     db: { tables: [], current: null, limit: 50, offset: 0, total: 0 },
     attendance: { sessionId: null, records: [], session: null, dirty: false },
+    staging: [],
     logs: { lastSequence: 0, paused: false, entries: [], count: 0 },
     settings: {},
     loaded: {},
@@ -577,6 +578,98 @@
       : String(state.sessions[0].id);
     select.value = target;
     await loadAttendance(target);
+    await loadStaging();
+  }
+
+  /* ---------------- 待归档签到（暂存池） ---------------- */
+  async function loadStaging() {
+    const body = $("stagingBody");
+    if (!body) return;
+    let data;
+    try {
+      data = await req("/api/admin/staging");
+    } catch (err) {
+      body.innerHTML = '<tr><td colspan="5" class="muted">读取失败：' + esc(err.message || err) + "</td></tr>";
+      return;
+    }
+    state.staging = data.items || [];
+    const pending = state.staging.filter((item) => !item.archivedAt);
+    $("stagingMeta").textContent = pending.length
+      ? "共 " + pending.length + " 条待归档，空闲 " + (data.idleMinutes || 30) + " 分钟后自动归档"
+      : "暂无待归档记录（WPS 推送会先落到这里）";
+    $("btnStagingArchive").disabled = pending.length === 0;
+
+    if (!pending.length) {
+      body.innerHTML = '<tr><td colspan="5" class="muted">暂无待归档记录</td></tr>';
+      return;
+    }
+    body.innerHTML = pending
+      .map((item) => {
+        const when = (item.pushedAt || "").replace("T", " ").slice(5, 16);
+        const identified = !!(item.studentNo || item.studentName);
+        const who = identified
+          ? esc(item.studentName || "—") + " <small>" + esc(item.studentNo) + "</small>"
+          : '<span class="badge warn">未识别</span>';
+        const action = identified
+          ? '<button type="button" class="btn btn-ghost btn-sm" data-claim="' + esc(item.id) + '">改认领</button>'
+          : '<button type="button" class="btn btn-primary btn-sm" data-claim="' + esc(item.id) + '">认领</button>';
+        return "<tr>" +
+          "<td>" + when + "</td>" +
+          "<td>" + esc(item.person || "") + "</td>" +
+          "<td>" + who + (item.message ? ' <small class="muted">' + esc(item.message) + "</small>" : "") + "</td>" +
+          "<td>" + esc(STATUS_LABELS[item.status] || item.status) + "</td>" +
+          "<td>" + action + "</td>" +
+          "</tr>";
+      })
+      .join("");
+  }
+
+  async function archiveStaging() {
+    const sessionId = state.attendance.sessionId;
+    if (!sessionId) {
+      toast("请先选择一个场次", "warn");
+      return;
+    }
+    try {
+      const result = await req("/api/admin/staging/archive", {
+        method: "POST",
+        body: JSON.stringify({ sessionId: Number(sessionId) })
+      });
+      toast("已归档 " + (result.accepted || 0) + " 条", "ok");
+      await loadAttendance(sessionId);
+      await loadStaging();
+    } catch (err) {
+      toast("归档失败：" + (err.message || err), "err");
+    }
+  }
+
+  async function claimStaging(id) {
+    const studentNo = window.prompt("输入学号");
+    if (!studentNo) return;
+    try {
+      await req("/api/admin/staging/" + id + "/resolve", {
+        method: "POST",
+        body: JSON.stringify({ studentNo: studentNo.trim() })
+      });
+      toast("已认领", "ok");
+      await loadStaging();
+    } catch (err) {
+      toast("认领失败：" + (err.message || err), "err");
+    }
+  }
+
+  function bindStaging() {
+    const refresh = $("btnStagingRefresh");
+    if (refresh) refresh.addEventListener("click", () => loadStaging());
+    const archive = $("btnStagingArchive");
+    if (archive) archive.addEventListener("click", () => archiveStaging());
+    const body = $("stagingBody");
+    if (body) {
+      body.addEventListener("click", (event) => {
+        const btn = event.target.closest("[data-claim]");
+        if (btn) claimStaging(btn.getAttribute("data-claim"));
+      });
+    }
   }
 
   async function loadAttendance(sessionId) {
@@ -1268,6 +1361,7 @@
       }
       Promise.resolve(loadAttendance(event.target.value)).catch((err) => toast(errorText(err), "err"));
     });
+    bindStaging();
     $("btnAttLoad").addEventListener("click", () => {
       Promise.resolve(loadAttendanceSessions()).catch((err) => toast(errorText(err), "err"));
     });
