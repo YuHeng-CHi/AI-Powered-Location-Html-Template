@@ -657,7 +657,7 @@
           "<td>" +
             "<button type='button' class='btn btn-ghost btn-sm' data-save='" + esc(form.id) + "'>保存</button> " +
             "<button type='button' class='btn btn-ghost btn-sm' data-clear='" + esc(form.id) + "'>解除定向</button> " +
-            "<button type='button' class='btn btn-ghost btn-sm' data-copy='" + esc((form.url || form.path) + "?bind_code=") + "'>地址</button> " +
+            "<button type='button' class='btn btn-ghost btn-sm' data-copy='" + esc(form.queryUrl || form.url || form.path) + "'>地址</button> " +
             "<button type='button' class='btn btn-ghost btn-sm' data-del='" + esc(form.id) + "'>删除</button>" +
           "</td>" +
           "</tr>";
@@ -722,10 +722,9 @@
         method: "POST",
         body: JSON.stringify({ name: name.trim(), baseUrl: base })
       });
-      const url = (data.url || (location.origin + data.path)) + "?bind_code=";
+      const url = data.queryUrl || (location.origin + (data.queryPath || data.path));
       await loadWpsForms();
-      window.prompt("把下面的地址填到 WPS 表单 → 设置 → 数据推送。\n" +
-                    "注意：= 后面补上弹窗里显示的那串数字（bind_code），再点「校验并绑定」", url);
+      window.prompt("把下面的地址填到 WPS 表单 → 设置 → 数据推送，再点「校验并绑定」", url);
     } catch (err) {
       toast("新建失败：" + (err.message || err), "err");
     }
