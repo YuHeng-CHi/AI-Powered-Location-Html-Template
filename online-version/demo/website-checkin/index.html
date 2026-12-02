@@ -1,0 +1,173 @@
+﻿<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<title>课堂签到</title>
+<!-- ============================================================
+     网站签到 Demo（学生端）
+
+     URL 参数：
+       key      机器凭证（仅演示用；正式方案见 README）
+       api      后端地址，默认同源
+       session  场次 ID
+       date     场次日期（显示用）
+       course   课程名（显示用）
+       sno      学号（二维码里带，扫码免输入）
+       name     姓名（显示用）
+     ============================================================ -->
+<style>
+  :root { --leaf:#2a9d8f; --leaf-deep:#1f7a6e; --ink:#1e3a52; --ink2:#5b748c; --line:#dbe6f0; --bg:#f2f7fb; }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  body {
+    margin: 0; min-height: 100vh; background: linear-gradient(170deg, #eaf4fb, #f7fbfd 45%, #eef6f4);
+    color: var(--ink); font: 16px/1.6 "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
+    display: flex; align-items: center; justify-content: center; padding: 20px;
+  }
+  .card {
+    width: 100%; max-width: 380px; background: #fff; border: 1px solid var(--line);
+    border-radius: 20px; padding: 26px 22px 22px; box-shadow: 0 12px 34px rgba(23,68,110,.10);
+  }
+  .kicker { margin: 0 0 6px; font-size: 12px; letter-spacing: .22em; color: var(--ink2); }
+  h1 { margin: 0 0 4px; font-size: 20px; font-weight: 700; }
+  .session { margin: 0 0 20px; font-size: 13.5px; color: var(--ink2); }
+  .who {
+    display: flex; align-items: center; gap: 10px; padding: 12px 14px;
+    background: #f6fafc; border: 1px solid var(--line); border-radius: 12px; margin-bottom: 16px;
+  }
+  .avatar { width: 36px; height: 36px; border-radius: 10px; background: var(--leaf); color: #fff;
+            display: grid; place-items: center; font-weight: 700; flex: none; }
+  .who-name { font-weight: 600; }
+  .who-no { font-size: 12.5px; color: var(--ink2); }
+  label { display: block; font-size: 13px; color: var(--ink2); margin: 0 0 6px; }
+  input[type=text] {
+    width: 100%; height: 46px; padding: 0 14px; font-size: 16px; color: var(--ink);
+    border: 1px solid var(--line); border-radius: 12px; background: #fff; outline: none;
+  }
+  input[type=text]:focus { border-color: #5aa9e6; box-shadow: 0 0 0 3px rgba(90,169,230,.16); }
+  button {
+    width: 100%; height: 52px; margin-top: 16px; border: 0; border-radius: 14px;
+    background: var(--leaf); color: #fff; font-size: 17px; font-weight: 700; cursor: pointer;
+    transition: transform .06s ease, background .15s ease;
+  }
+  button:active { transform: scale(.985); }
+  button:disabled { background: #b8d8d3; cursor: default; }
+  .result { margin-top: 16px; padding: 14px; border-radius: 12px; font-size: 14px; display: none; }
+  .result.show { display: block; }
+  .result.ok { background: #e9f7f3; color: #1f7a6e; border: 1px solid #c8e9e0; }
+  .result.warn { background: #fdf4e6; color: #8a5a12; border: 1px solid #f6e0bd; }
+  .result.err { background: #fdeeea; color: #b8402a; border: 1px solid #f6d3ca; }
+  .result b { display: block; margin-bottom: 2px; }
+  .foot { margin-top: 18px; font-size: 11.5px; color: #9fb2c2; text-align: center; line-height: 1.7; }
+  .hidden { display: none !important; }
+</style>
+</head>
+<body>
+<div class="card">
+  <p class="kicker">课堂签到</p>
+  <h1 id="courseTitle">正在加载场次…</h1>
+  <p class="session" id="sessionLine"></p>
+
+  <div class="who" id="whoBox">
+    <div class="avatar" id="avatar">?</div>
+    <div>
+      <div class="who-name" id="whoName">请填写学号</div>
+      <div class="who-no" id="whoNo"></div>
+    </div>
+  </div>
+
+  <div id="inputBox">
+    <label for="sno">学号</label>
+    <input id="sno" type="text" inputmode="numeric" autocomplete="off" placeholder="例如 2024010101" />
+    <label for="name" style="margin-top:12px">姓名（可选，便于核对）</label>
+    <input id="name" type="text" autocomplete="off" placeholder="例如 张三" />
+  </div>
+
+  <button id="btn">点击签到</button>
+  <div class="result" id="result"></div>
+
+  <p class="foot">签到结果以服务器记录为准<br />演示页面 · 不收集任何个人信息</p>
+</div>
+
+<script>
+(function () {
+  const q = new URLSearchParams(location.search);
+  const API = (q.get("api") || location.origin).replace(/\/$/, "");
+  const KEY = q.get("key") || "";
+  const SESSION = q.get("session") || "";
+  const DATE = q.get("date") || "";
+  const COURSE = q.get("course") || "";
+  const PRE_SNO = q.get("sno") || "";
+  const PRE_NAME = q.get("name") || "";
+
+  const $ = (id) => document.getElementById(id);
+  const btn = $("btn");
+  const result = $("result");
+
+  $("courseTitle").textContent = COURSE || "课堂签到";
+  $("sessionLine").textContent = [DATE, SESSION ? "场次 #" + SESSION : ""].filter(Boolean).join(" · ") || "";
+
+  function setWho(name, sno) {
+    $("avatar").textContent = (name || sno || "?").slice(0, 1);
+    $("whoName").textContent = name || "已识别学号";
+    $("whoNo").textContent = sno || "";
+  }
+
+  if (PRE_SNO) {
+    $("inputBox").classList.add("hidden");
+    setWho(PRE_NAME, PRE_SNO);
+  } else {
+    $("sno").addEventListener("input", () => setWho($("name").value.trim(), $("sno").value.trim()));
+    $("name").addEventListener("input", () => setWho($("name").value.trim(), $("sno").value.trim()));
+  }
+
+  function show(kind, title, detail) {
+    result.className = "result show " + kind;
+    result.innerHTML = "<b>" + title + "</b>" + (detail ? "<span>" + detail + "</span>" : "");
+  }
+
+  async function submit() {
+    const sno = PRE_SNO || $("sno").value.trim();
+    if (!sno) { show("err", "请先填写学号", ""); $("sno").focus(); return; }
+    if (!SESSION) { show("err", "缺少场次信息", "请使用老师发的签到链接或二维码"); return; }
+
+    btn.disabled = true;
+    btn.textContent = "正在提交…";
+    try {
+      const resp = await fetch(API + "/api/checkin", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", ...(KEY ? { Authorization: "Bearer " + KEY } : {}) },
+        body: JSON.stringify({
+          channel: "manual",
+          target: { sessionId: Number(SESSION), student: { studentNo: sno } },
+          status: "present",
+          evidence: { source: "demo-web-checkin", userAgent: navigator.userAgent.slice(0, 60) }
+        })
+      });
+      const data = await resp.json().catch(() => ({}));
+
+      if (resp.ok) {
+        if (data.duplicate) show("warn", "你已经签到过了", "无需重复提交，出勤已记录");
+        else show("ok", "签到成功", (data.attendance && data.attendance.name ? data.attendance.name + " " : "") + "已记录为「已到」");
+        btn.textContent = "已签到";
+        return;
+      }
+
+      if (resp.status === 401) show("err", "签到凭证无效", "请重新扫描老师提供的二维码");
+      else if (resp.status === 422) show("warn", "签到未通过校验", data.message || "请确认你在教室范围内");
+      else show("err", "签到失败", data.message || ("HTTP " + resp.status));
+    } catch (err) {
+      show("err", "网络异常", "请检查网络后重试");
+    } finally {
+      if (!btn.textContent.startsWith("已签到")) {
+        btn.disabled = false;
+        btn.textContent = "点击签到";
+      }
+    }
+  }
+
+  btn.addEventListener("click", submit);
+})();
+</script>
+</body>
+</html>

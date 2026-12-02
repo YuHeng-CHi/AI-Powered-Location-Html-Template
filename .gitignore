@@ -172,3 +172,11 @@ online-version/data/*
 !online-version/data/.gitkeep
 # 部署包里的 zip 是构建产物
 online-version/deploy/*.zip
+
+# Demo 运行期拷贝（源文件在 demo/ 下）
+online-version/web/demo/
+
+# 演示运行期数据库
+online-version/demo/*.db
+online-version/demo/*.db-wal
+online-version/demo/*.db-shm
