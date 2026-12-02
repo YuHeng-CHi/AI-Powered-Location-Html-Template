@@ -20,5 +20,7 @@ void registerAdminUserRoutes(Router &router, ApiContext &context);
 void registerAdminOpsRoutes(Router &router, ApiContext &context);
 /// 签到：统一入口 / 事件流 / 教室 / 机器凭证 / 身份绑定 / 集成
 void registerCheckinRoutes(Router &router, ApiContext &context);
+void registerCheckinRoomsRoutes(Router &router, ApiContext &context);
+void registerCheckinWpsRoutes(Router &router, ApiContext &context);
 
 } // namespace ov
