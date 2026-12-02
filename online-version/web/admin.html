@@ -164,15 +164,25 @@
         </div>
       </header>
 
-      <!-- WPS 表单：命名 / 状态 / 定向场次 -->
+      <!-- WPS 表单：多表单管理（状态灯 / 定向 / 改名 / 删除） -->
       <section class="panel" id="wpsPanel">
-        <div class="toolbar" style="flex-wrap: wrap">
-          <strong style="min-width: 72px">WPS 表单</strong>
-          <input id="wpsFormName" class="grow" style="min-width: 180px" placeholder="给这张表单起个名字，例如 线性代数·周三早八" />
-          <select id="wpsTargetSession" aria-label="定向场次" style="min-width: 200px"></select>
-          <button type="button" class="btn btn-primary btn-sm" id="btnWpsSave">保存</button>
+        <div class="toolbar">
+          <strong class="grow">WPS 表单</strong>
+          <button type="button" class="btn btn-primary btn-sm" id="btnAddForm">+ 绑定新表单</button>
         </div>
-        <div id="wpsState" class="muted" style="margin-top: 8px">加载中…</div>
+        <div class="table-wrap" style="overflow-x:auto">
+          <table class="data-table">
+            <thead><tr>
+              <th style="width:44px">状态</th>
+              <th>名称</th>
+              <th>定向场次</th>
+              <th style="width:80px">待归档</th>
+              <th style="width:140px">最近推送</th>
+              <th style="width:220px">操作</th>
+            </tr></thead>
+            <tbody id="wpsFormRows"><tr><td colspan="6" class="muted">加载中…</td></tr></tbody>
+          </table>
+        </div>
       </section>
       <!-- 待归档签到（WPS 推送先进暂存池） -->
       <section class="panel" id="stagingPanel">
@@ -490,6 +500,6 @@
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
 <script src="src/js/api.js?v=2.2.1"></script>
-  <script src="src/js/admin.js?v=2.2.4"></script>
+  <script src="src/js/admin.js?v=2.3.0"></script>
 </body>
 </html>

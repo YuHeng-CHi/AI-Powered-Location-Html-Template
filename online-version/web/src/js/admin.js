@@ -29,6 +29,7 @@
     attendance: { sessionId: null, records: [], session: null, dirty: false },
     staging: [],
     wps: null,
+    wpsForms: [],
     logs: { lastSequence: 0, paused: false, entries: [], count: 0 },
     settings: {},
     loaded: {},
@@ -593,6 +594,7 @@
 
   /* ---------------- 考勤录入 ---------------- */
   async function loadAttendanceSessions() {
+    await loadWpsForms();
     const data = await req("/api/admin/sessions?limit=200&offset=0");
     state.sessions = data.sessions || [];
     const select = $("attSessionSelect");
@@ -613,66 +615,136 @@
     select.value = target;
     await loadAttendance(target);
     await loadStaging();
-    await loadWpsStatus();
   }
 
-  /* ---------------- WPS 表单：命名 / 状态 / 定向 ---------------- */
-  async function loadWpsStatus() {
-    const stateEl = $("wpsState");
-    if (!stateEl) return;
+  /* ---------------- WPS 表单：多表单管理 ---------------- */
+  async function loadWpsForms() {
+    const tbody = $("wpsFormRows");
+    if (!tbody) return;
     let data;
     try {
-      data = await req("/api/admin/wps/status");
+      data = await req("/api/admin/wps/forms");
     } catch (err) {
-      stateEl.textContent = "读取状态失败：" + (err.message || err);
+      tbody.innerHTML = '<tr><td colspan="6" class="muted">读取失败：' + esc(err.message || err) + "</td></tr>";
       return;
     }
-    state.wps = data;
-    state.wps = data;
-    const nameInput = $("wpsFormName");
-    if (nameInput && document.activeElement !== nameInput) nameInput.value = data.formName || "";
-
-    const target = $("wpsTargetSession");
-    if (target) {
-      const sessions = state.sessions || [];
-      target.innerHTML = '<option value="0"' + (data.idle && !data.targetSessionId ? " selected" : "") +
-        '>Free · 待定向（不自动归档）</option>' +
-        sessions.map((s) =>
-          '<option value="' + esc(s.id) + '"' +
-          (String(s.id) === String(data.targetSessionId) ? " selected" : "") + ">" +
-          esc(s.date) + " · " + esc(s.course) + "</option>").join("");
+    state.wpsForms = data.items || [];
+    if (!state.wpsForms.length) {
+      tbody.innerHTML = '<tr><td colspan="6" class="muted">还没有绑定表单，点右上角「+ 绑定新表单」</td></tr>';
+      return;
     }
-
-    const badges = [];
-    badges.push(data.configured ? '<span class="badge ok">令牌已配置</span>' : '<span class="badge warn">未配置令牌</span>');
-    badges.push(data.bound ? '<span class="badge ok">已绑定</span>' : '<span class="badge warn">未绑定</span>');
-    badges.push('<span class="badge">待归档 ' + (data.pending || 0) + " 条</span>");
-    if (data.lastPushAt) badges.push('<span class="badge">最近推送 ' + esc(data.lastPushAt.replace("T", " ").slice(5, 16)) + "</span>");
-    if (data.idle) badges.push('<span class="badge warn">Free · 待定向</span>');
-    else badges.push('<span class="badge">空闲 ' + (data.idleMinutes || 30) + " 分钟后待定向</span>");
-    stateEl.innerHTML = badges.join(" ");
+    const sessions = state.sessions || [];
+    tbody.innerHTML = state.wpsForms
+      .map((form) => {
+        const light = form.state === "bound"
+          ? '<span class="badge warn" title="已重定向">●</span>'
+          : '<span class="badge ok" title="Free">●</span>';
+        const targets = '<option value="0"' + (form.targetSessionId ? "" : " selected") + '>Free（不自动归档）</option>' +
+          sessions.map((s) => '<option value="' + esc(s.id) + '"' +
+            (String(s.id) === String(form.targetSessionId) ? " selected" : "") + ">" +
+            esc(s.date) + " · " + esc(s.course) + "</option>").join("");
+        const when = form.lastPushAt ? esc(form.lastPushAt.replace("T", " ").slice(5, 16)) : "—";
+        return "<tr>" +
+          '<td style="font-size:18px">' + light + "</td>" +
+          "<td><input class='wps-name' data-id='" + esc(form.id) + "' value='" + esc(form.name) +
+            "' style='width:100%;border:1px solid #dbe6f0;border-radius:8px;padding:4px 8px' /></td>" +
+          "<td><select class='wps-target' data-id='" + esc(form.id) + "' style='min-width:170px'>" + targets + "</select></td>" +
+          "<td>" + esc(form.pending || 0) + "</td>" +
+          "<td>" + when + "</td>" +
+          "<td>" +
+            "<button type='button' class='btn btn-ghost btn-sm' data-save='" + esc(form.id) + "'>保存</button> " +
+            "<button type='button' class='btn btn-ghost btn-sm' data-clear='" + esc(form.id) + "'>解除定向</button> " +
+            "<button type='button' class='btn btn-ghost btn-sm' data-copy='" + esc(form.path) + "'>地址</button> " +
+            "<button type='button' class='btn btn-ghost btn-sm' data-del='" + esc(form.id) + "'>删除</button>" +
+          "</td>" +
+          "</tr>";
+      })
+      .join("");
   }
 
-  async function saveWpsConfig() {
-    const formName = ($("wpsFormName") || {}).value || "";
-    const target = $("wpsTargetSession");
-    const targetSessionId = target ? Number(target.value || 0) : 0;
+  function formNameOf(id) {
+    const form = (state.wpsForms || []).find((f) => String(f.id) === String(id));
+    return form ? form.name : "";
+  }
+
+  async function saveWpsForm(id) {
+    const nameInput = document.querySelector(".wps-name[data-id='" + id + "']");
+    const targetSelect = document.querySelector(".wps-target[data-id='" + id + "']");
     try {
-      await req("/api/admin/wps/config", {
-        method: "POST",
-        body: JSON.stringify({ formName: formName.trim(), targetSessionId: targetSessionId })
+      await req("/api/admin/wps/forms/" + id, {
+        method: "PATCH",
+        body: JSON.stringify({
+          name: nameInput ? nameInput.value.trim() : formNameOf(id),
+          targetSessionId: targetSelect ? Number(targetSelect.value || 0) : 0
+        })
       });
-      toast("WPS 表单设置已保存", "ok");
-      await loadWpsStatus();
+      toast("已保存", "ok");
+      await loadWpsForms();
     } catch (err) {
       toast("保存失败：" + (err.message || err), "err");
     }
   }
 
-  function bindWps() {
-    const save = $("btnWpsSave");
-    if (save) save.addEventListener("click", saveWpsConfig);
+  async function clearWpsTarget(id) {
+    try {
+      await req("/api/admin/wps/forms/" + id + "/clear-target", { method: "POST" });
+      toast("已解除定向（变为 Free）", "ok");
+      await loadWpsForms();
+    } catch (err) {
+      toast("解除失败：" + (err.message || err), "err");
+    }
   }
+
+  async function deleteWpsForm(id) {
+    if (!window.confirm("删除后该表单的回调令牌立即失效，确定？")) return;
+    try {
+      await req("/api/admin/wps/forms/" + id, { method: "DELETE" });
+      toast("已删除，令牌已失效", "ok");
+      await loadWpsForms();
+    } catch (err) {
+      toast("删除失败：" + (err.message || err), "err");
+    }
+  }
+
+  async function addWpsForm() {
+    const name = window.prompt("给这张表单起个名字（例如 线性代数·周三早八）");
+    if (!name || !name.trim()) return;
+    try {
+      const data = await req("/api/admin/wps/forms", {
+        method: "POST",
+        body: JSON.stringify({ name: name.trim() })
+      });
+      const url = location.origin + data.path;
+      await loadWpsForms();
+      window.prompt("把下面的地址填到 WPS 表单 → 设置 → 数据推送，然后点「校验并绑定」", url);
+    } catch (err) {
+      toast("新建失败：" + (err.message || err), "err");
+    }
+  }
+
+  function bindWps() {
+    const add = $("btnAddForm");
+    if (add) add.addEventListener("click", addWpsForm);
+    const tbody = $("wpsFormRows");
+    if (!tbody) return;
+    tbody.addEventListener("click", (event) => {
+      const save = event.target.closest("[data-save]");
+      if (save) return saveWpsForm(save.getAttribute("data-save"));
+      const clear = event.target.closest("[data-clear]");
+      if (clear) return clearWpsTarget(clear.getAttribute("data-clear"));
+      const del = event.target.closest("[data-del]");
+      if (del) return deleteWpsForm(del.getAttribute("data-del"));
+      const copy = event.target.closest("[data-copy]");
+      if (copy) {
+        const url = location.origin + copy.getAttribute("data-copy");
+        navigator.clipboard.writeText(url).then(
+          () => toast("回调地址已复制", "ok"),
+          () => window.prompt("复制下面的地址", url)
+        );
+      }
+    });
+  }
+
 
   /* ---------------- 待归档签到（暂存池） ---------------- */
   async function loadStaging() {
