@@ -1,0 +1,150 @@
+#!/usr/bin/env node
+// ============================================================
+// tests/ui-actions.mjs · 后台「按钮是否真的绑上」的点击检查
+// ------------------------------------------------------------
+// 由 ui-regression.ps1 在临时数据库上调用，写的都是临时数据。
+// 覆盖：WPS 表单保存、学生页搜索、系统设置保存、考勤页批量标状态。
+// 任何点击返回 false 或触发 JS 异常 → 退出码 1。
+// ============================================================
+import fs from 'node:fs';
+
+function parseArgs(argv) {
+  const out = {};
+  for (let i = 0; i < argv.length; i++) {
+    const key = argv[i];
+    if (typeof key !== 'string' || key.indexOf('--') !== 0) continue;
+    const name = key.slice(2);
+    const next = argv[i + 1];
+    if (next !== undefined && next.indexOf('--') !== 0) { out[name] = next; i++; }
+    else { out[name] = true; }
+  }
+  return out;
+}
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+async function fetchJson(url) {
+  const resp = await fetch(url);
+  if (!resp.ok) throw new Error('HTTP ' + resp.status);
+  return resp.json();
+}
+async function waitFor(fn, timeoutMs, label) {
+  const started = Date.now();
+  for (;;) {
+    const v = await fn();
+    if (v) return v;
+    if (Date.now() - started > timeoutMs) throw new Error('超时: ' + label);
+    await sleep(250);
+  }
+}
+
+class Cdp {
+  constructor(ws) {
+    this.ws = ws; this.nextId = 1; this.pending = new Map(); this.errors = [];
+    const self = this;
+    ws.addEventListener('message', (ev) => {
+      let msg; try { msg = JSON.parse(ev.data); } catch (e) { return; }
+      if (msg.id && self.pending.has(msg.id)) {
+        const p = self.pending.get(msg.id); self.pending.delete(msg.id);
+        if (msg.error) p.reject(new Error(msg.error.message)); else p.resolve(msg.result);
+      } else if (msg.method === 'Runtime.exceptionThrown') {
+        const d = msg.params.exceptionDetails || {};
+        const text = (d.exception && (d.exception.description || d.exception.value)) || d.text || '异常';
+        self.errors.push(String(text).split('\n')[0]);
+      }
+    });
+  }
+  static connect(url) {
+    return new Promise((resolve, reject) => {
+      const ws = new WebSocket(url);
+      ws.addEventListener('open', () => resolve(new Cdp(ws)));
+      ws.addEventListener('error', () => reject(new Error('连接调试端口失败')));
+    });
+  }
+  send(method, params) {
+    const self = this;
+    return new Promise((resolve, reject) => {
+      const id = self.nextId++; self.pending.set(id, { resolve: resolve, reject: reject });
+      self.ws.send(JSON.stringify({ id: id, method: method, params: params || {} }));
+    });
+  }
+  close() { try { this.ws.close(); } catch (e) {} }
+}
+
+const args = parseArgs(process.argv.slice(2));
+const cdpPort = Number(args['cdp-port'] || 9710);
+const base = String(args.base || 'http://127.0.0.1:8710').replace(/\/$/, '');
+const username = String(args.username || 'admin');
+const password = String(args.password || '');
+
+const failures = [];
+function fail(name, msg) { failures.push({ scope: name, message: msg }); }
+
+async function main() {
+  const list = await waitFor(async () => {
+    try { return await fetchJson('http://127.0.0.1:' + cdpPort + '/json/list'); } catch (e) { return null; }
+  }, 20000, '调试端口');
+  const target = (list || []).filter(function (i) { return i.type === 'page'; })[0];
+  if (!target) throw new Error('没有页面目标');
+  const cdp = await Cdp.connect(target.webSocketDebuggerUrl);
+  await cdp.send('Page.enable');
+  await cdp.send('Runtime.enable');
+
+  async function evaluate(expression) {
+    const r = await cdp.send('Runtime.evaluate', { expression: expression, returnByValue: true, awaitPromise: true, userGesture: true });
+    if (r.exceptionDetails) {
+      const d = r.exceptionDetails;
+      throw new Error('页面异常: ' + String((d.exception && d.exception.description) || d.text));
+    }
+    return r.result ? r.result.value : undefined;
+  }
+  async function navigate(url) {
+    await cdp.send('Page.navigate', { url: url });
+    await waitFor(async () => { try { return await evaluate("document.readyState === 'complete'"); } catch (e) { return false; } }, 20000, '加载');
+  }
+
+  // 先登录拿 token 注入 localStorage
+  await navigate(base + '/login.html');
+  await sleep(600);
+  const loginOk = await evaluate("(async function(){ var r=await fetch('/api/auth/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({username:" + JSON.stringify(username) + ",password:" + JSON.stringify(password) + ",remember:true})}); var d=await r.json(); var t=d.token||(d.data&&d.data.token); var u=d.user||(d.data&&d.data.user); if(!t) return false; localStorage.setItem('ov.token',t); localStorage.setItem('ov.user',JSON.stringify(u)); return true; })()");
+  if (!loginOk) throw new Error('管理员登录失败');
+  await navigate(base + '/admin.html');
+  await sleep(2600);
+
+  async function click(selector, label) {
+    cdp.errors = [];
+    const found = await evaluate("(function(){ var el=document.querySelector(" + JSON.stringify(selector) + "); if(!el) return false; el.click(); return true; })()");
+    await sleep(1500);
+    if (!found) { fail(label, '找不到元素 ' + selector); return false; }
+    if (cdp.errors.length) { fail(label, 'JS 异常: ' + cdp.errors[0]); return false; }
+    return true;
+  }
+  async function goView(view, group) {
+    const expr = "(function(){ " + (group ? "var g=document.querySelector('[data-group=\"" + group + "\"]'); if(g) g.click();" : "") + " var b=document.querySelector('[data-view=\"" + view + "\"]'); if(b){b.click();return true;} var s=document.querySelector('[data-subview=\"" + view + "\"]'); if(s){s.click();return true;} return false; })()";
+    const ok = await evaluate(expr);
+    await sleep(1400);
+    if (!ok) fail('switch-' + view, '无法切换到视图 ' + view);
+    return ok;
+  }
+
+  await goView('wps');
+  await click('[data-save]', 'wps-save');
+
+  await goView('students');
+  await click('#btnStudentSearch', 'students-search');
+  await click('#btnStudentReset', 'students-reset');
+
+  await goView('settings', 'system');
+  await click('#btnSaveSettings', 'settings-save');
+
+  await goView('attendance', 'records');
+  await click('[data-mark="present"]', 'attendance-mark-all');
+
+  cdp.close();
+  const ok = failures.length === 0;
+  console.log(JSON.stringify({ ok: ok, failures: failures }, null, 2));
+  if (!ok) process.exit(1);
+}
+
+main().catch(function (e) {
+  console.error('UI_ACTIONS_ERROR ' + (e && e.stack ? e.stack : e));
+  process.exit(1);
+});

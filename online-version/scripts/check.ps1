@@ -39,7 +39,7 @@ if (-not $SkipBuild) {
     Step "2/6 构建（已跳过）"
 }
 
-Step "3/6 前端语法检查"
+Step "3/6 语法检查（前端 JS + PowerShell 脚本）"
 $jsFiles = Get-ChildItem "web/src/js" -Recurse -Filter "*.js" | Sort-Object FullName
 $bad = 0
 foreach ($file in $jsFiles) {
@@ -51,6 +51,20 @@ foreach ($file in $jsFiles) {
 }
 Write-Host ("  检查 {0} 个 JS 文件，失败 {1} 个" -f $jsFiles.Count, $bad)
 if ($bad -gt 0) { throw "前端语法检查失败" }
+
+# PowerShell 脚本语法（历史教训：少一个右括号会静默坏掉）
+$psFiles = Get-ChildItem "scripts","tests" -Recurse -Filter "*.ps1" | Sort-Object FullName
+$psBad = 0
+foreach ($file in $psFiles) {
+    $parseErrors = $null
+    [void][System.Management.Automation.Language.Parser]::ParseFile($file.FullName, [ref]$null, [ref]$parseErrors)
+    if ($parseErrors -and $parseErrors.Count -gt 0) {
+        Write-Host ("  [FAIL] " + $file.Name + ": " + $parseErrors[0].Message) -ForegroundColor Red
+        $psBad++
+    }
+}
+Write-Host ("  检查 {0} 个 PS1 脚本，失败 {1} 个" -f $psFiles.Count, $psBad)
+if ($psBad -gt 0) { throw "PowerShell 语法检查失败" }
 
 Step "4/6 冒烟测试"
 & powershell -NoProfile -ExecutionPolicy Bypass -File "tests\release-smoke.ps1" -Port $SmokePort

@@ -82,6 +82,16 @@ try {
         --out-dir (Join-Path $root "tests\screenshots\ui") `
         --report (Join-Path $tmpDir "ui-regression-report.json")
     $nodeExit = $LASTEXITCODE
+
+    # 6) 按钮动作级检查（保存/搜索/批量标状态，写的都是临时库）
+    if ($nodeExit -eq 0) {
+        Write-Host ""
+        Write-Host "→ 按钮动作检查" -ForegroundColor Cyan
+        & node (Join-Path $PSScriptRoot "ui-actions.mjs") `
+            --cdp-port $CdpPort --base "http://127.0.0.1:$Port" `
+            --username "admin" --password $AdminPassword
+        $nodeExit = $LASTEXITCODE
+    }
 }
 finally {
     # 只关闭本脚本启动的 Edge 进程树，绝不动用户自己开着的浏览器
@@ -101,5 +111,5 @@ if ($nodeExit -ne 0) {
     Write-Host "UI 回归失败（退出码 $nodeExit），报告：tests\tmp\ui-regression-report.json" -ForegroundColor Red
     exit $nodeExit
 }
-Write-Host "UI 回归通过：欢迎页 / 报告页 / 后台 11 个视图" -ForegroundColor Green
+Write-Host "UI 回归通过：欢迎页 / 报告页 / 后台 11 个视图 / 按钮动作" -ForegroundColor Green
 exit 0
