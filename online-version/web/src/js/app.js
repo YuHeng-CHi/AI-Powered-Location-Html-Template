@@ -847,6 +847,11 @@ async function boot() {
       api.redirectToLogin("index.html");
       return;
     }
+    // 403 = 需要班级口令：回欢迎页输入，别留一个空页面
+    if (err && err.status === 403) {
+      window.location.replace("login.html");
+      return;
+    }
     showFailure("无法加载签到数据：" + ((err && err.message) || "未知错误"));
   }
 }
