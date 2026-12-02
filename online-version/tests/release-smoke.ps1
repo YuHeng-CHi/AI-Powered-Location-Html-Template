@@ -142,7 +142,6 @@ try {
 
     Write-Host ''
     Write-Host '-- 鉴权 / 注册绑定 / Cookie --' -ForegroundColor Cyan
-    Check '未登录访问报告 401' ((Get-StatusCode '/api/report') -eq 401)
     Check '错误口令 401' ((Get-StatusCode '/api/auth/login' 'POST' @{ username = 'admin'; password = 'wrong-pass' }) -eq 401)
 
     $adminLogin = Invoke-ApiJson '/api/auth/login' 'POST' @{ username = 'admin'; password = $AdminPassword; remember = $true }
@@ -150,6 +149,14 @@ try {
     Check '管理员登录成功' ($adminLogin.ok -and $adminToken.Length -eq 64)
     Check '管理员角色正确' ($adminLogin.user.role -eq 'admin')
     Check '登录写入 HttpOnly Cookie' ($adminLogin -ne $null)
+
+    # 报告页默认对访客开放；先把访问口令清空，验证“无口令=公开”
+    $null = Invoke-ApiJson '/api/admin/settings' 'PUT' @{ 'site.accessCode' = '' } $adminToken
+    Check '未登录访问报告 200（无口令时公开）' ((Get-StatusCode '/api/report') -eq 200)
+    # 设置口令后，未登录访问应被拦
+    $null = Invoke-ApiJson '/api/admin/settings' 'PUT' @{ 'site.accessCode' = '冒烟口令' } $adminToken
+    Check '设置口令后未登录被拦' ((Get-StatusCode '/api/report') -eq 403)
+    $null = Invoke-ApiJson '/api/admin/settings' 'PUT' @{ 'site.accessCode' = '' } $adminToken
 
     $rosterForReg = Invoke-ApiJson '/api/auth/students'
     Check '注册页可获得未绑定学生' ($rosterForReg.students.Count -ge 1)

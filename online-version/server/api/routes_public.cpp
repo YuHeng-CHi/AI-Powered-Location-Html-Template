@@ -455,7 +455,9 @@ void registerPublicRoutes(Router &router, ApiContext &ctx)
     router.add(QStringLiteral("GET"), QStringLiteral("/api/report"),
                [ctx, accessGranted](const HttpRequest &request) -> HttpResponse {
         // 报告页对普通访客开放；设置了访问口令时先校验 cookie
-        if (!accessGranted(ctx, request)) {
+        // 已登录用户（学生/管理员）不需要班级口令
+        const ApiCaller caller = resolveCaller(ctx, request);
+        if (!caller.isAuthenticated() && !accessGranted(ctx, request)) {
             return HttpResponse::error(403, QStringLiteral("access_required"),
                                        QStringLiteral("需要访问口令"));
         }
