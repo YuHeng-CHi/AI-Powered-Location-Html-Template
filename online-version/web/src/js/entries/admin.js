@@ -2,4 +2,5 @@
 import "../core/dom.js";
 import "../core/format.js";
 import "../api.js";
+import "../features/admin/util.js";
 import "../admin.js";
