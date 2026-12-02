@@ -91,7 +91,7 @@ inline const QStringList &validStatuses()
 {
     static const QStringList statuses = {
         QStringLiteral("present"), QStringLiteral("late"), QStringLiteral("early"),
-        QStringLiteral("absent"), QStringLiteral("leave"),
+        QStringLiteral("absent"), QStringLiteral("leave"), QStringLiteral("special"),
     };
     return statuses;
 }

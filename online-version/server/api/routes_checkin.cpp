@@ -245,7 +245,18 @@ HttpResponse handleWpsWebhook(const ApiContext &context, const HttpRequest &requ
         providedToken = request.queryValue(QStringLiteral("bind_code")).trimmed();
     WpsFormRow boundForm;
     QString formError;
-    const bool hasForm = context.repository->wpsFormByToken(providedToken, &boundForm, &formError);
+    bool hasForm = context.repository->wpsFormByToken(providedToken, &boundForm, &formError);
+    if (!hasForm) {
+        // 令牌对不上（老地址/旧令牌）但系统里只有一张表单时，归到它，
+        // 避免记录变成「谁都不属于」的孤儿数据
+        QVector<WpsFormRow> allForms;
+        if (context.repository->listWpsForms(&allForms, &formError) && allForms.size() == 1) {
+            boundForm = allForms.first();
+            hasForm = true;
+            qInfo().noquote() << QStringLiteral("wps webhook: 令牌未匹配，已归到唯一表单 #%1")
+                                     .arg(boundForm.id);
+        }
+    }
     if (!hasForm) {
         // 兼容升级前的全局令牌
         const QString legacy = context.repository->setting(QStringLiteral("wps.webhookToken"));
@@ -1339,6 +1350,7 @@ void registerCheckinRoutes(Router &router, ApiContext &context)
             item.insert(QStringLiteral("outcome"), row.outcome);
             item.insert(QStringLiteral("message"), row.message);
             item.insert(QStringLiteral("pushedAt"), row.pushedAt);
+            item.insert(QStringLiteral("formId"), QJsonValue(row.formId));
             item.insert(QStringLiteral("sessionId"), QJsonValue(row.sessionId));
             item.insert(QStringLiteral("archivedAt"), row.archivedAt);
             items.append(item);
