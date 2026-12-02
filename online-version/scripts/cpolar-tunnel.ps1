@@ -71,7 +71,7 @@ if (-not $tokenLine) {
 }
 $token = ($tokenLine -split ':', 2)[1].Trim()
 
-$hookUrl = $publicUrl + '/api/integrations/wps/webhook?token=' + $token
+$hookUrl = $publicUrl + '/api/integrations/wps/webhook/' + $token
 Write-Host ''
 Write-Host '================ 填到 WPS 表单里 ================' -ForegroundColor Green
 Write-Host ('  回调地址：' + $hookUrl)

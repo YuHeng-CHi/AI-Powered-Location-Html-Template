@@ -141,10 +141,55 @@ QString pickWpsField(const QHash<QString, QString> &fields, const QStringList &a
     return {};
 }
 
+/// WPS 绑定校验时会带 bind_code，要求接收方原样回传。
+QString findBindCode(const QJsonValue &value)
+{
+    if (value.isObject()) {
+        const QJsonObject object = value.toObject();
+        for (auto it = object.begin(); it != object.end(); ++it) {
+            if (it.key().compare(QStringLiteral("bind_code"), Qt::CaseInsensitive) == 0
+                || it.key().compare(QStringLiteral("bindCode"), Qt::CaseInsensitive) == 0) {
+                const QJsonValue child = it.value();
+                if (child.isString())
+                    return child.toString();
+                if (child.isDouble())
+                    return QString::number(child.toVariant().toLongLong());
+            }
+        }
+        for (auto it = object.begin(); it != object.end(); ++it) {
+            const QString nested = findBindCode(it.value());
+            if (!nested.isEmpty())
+                return nested;
+        }
+    } else if (value.isArray()) {
+        for (const QJsonValue &child : value.toArray()) {
+            const QString nested = findBindCode(child);
+            if (!nested.isEmpty())
+                return nested;
+        }
+    }
+    return {};
+}
+
 /// WPS 表单数据推送接收端。
 /// 鉴权用共享令牌（?token= 或 X-Webhook-Token 头），因为 WPS 的签名算法未公开。
 HttpResponse handleWpsWebhook(const ApiContext &context, const HttpRequest &request)
 {
+    QJsonObject body;
+    HttpResponse parseError;
+    if (!parseJsonObject(request, &body, &parseError))
+        return parseError;
+
+    // ---- 绑定校验 ----
+    // WPS 在表单里保存地址前，会请求一次并带上 bind_code，要求原样回传才算绑定成功。
+    // 这一步不需要令牌（它只是连通性 + 归属校验），直接回显。
+    const QString bindCode = findBindCode(body);
+    if (!bindCode.isEmpty()) {
+        qInfo().noquote() << "wps webhook: 绑定校验 bind_code=" + bindCode;
+        return jsonOk({{QStringLiteral("bind_code"), bindCode}});
+    }
+
+    // ---- 正式推送 ----
     const QString token =
         context.repository->setting(QStringLiteral("wps.webhookToken"), QString());
     if (token.isEmpty()) {
@@ -153,17 +198,15 @@ HttpResponse handleWpsWebhook(const ApiContext &context, const HttpRequest &requ
             QStringLiteral("尚未启用 WPS 数据推送；请在后台「WPS 表单签到」页生成回调地址"));
     }
 
-    const QString provided = request.queryValue(QStringLiteral("token"),
-                                                request.header(QStringLiteral("x-webhook-token")));
+    // 令牌可以放在查询串、请求头，或者路径里（WPS 输入框有可能截断查询串）
+    QString provided = request.queryValue(QStringLiteral("token"),
+                                          request.header(QStringLiteral("x-webhook-token")));
+    if (provided.isEmpty())
+        provided = request.pathParam(QStringLiteral("token"));
     if (provided != token) {
         return HttpResponse::error(401, QStringLiteral("invalid_token"),
                                    QStringLiteral("回调令牌不匹配"));
     }
-
-    QJsonObject body;
-    HttpResponse parseError;
-    if (!parseJsonObject(request, &body, &parseError))
-        return parseError;
 
     QHash<QString, QString> fields;
     collectWpsFields(body, &fields);
@@ -741,6 +784,11 @@ void registerCheckinRoutes(Router &router, ApiContext &context)
 
     // ---------------- WPS 表单数据推送（Webhook）----------------
     router.add(QStringLiteral("POST"), QStringLiteral("/api/integrations/wps/webhook"),
+               [context](const HttpRequest &request) -> HttpResponse {
+        return handleWpsWebhook(context, request);
+    });
+    // 令牌放路径里：防止 WPS 的输入框把查询串截断
+    router.add(QStringLiteral("POST"), QStringLiteral("/api/integrations/wps/webhook/:token"),
                [context](const HttpRequest &request) -> HttpResponse {
         return handleWpsWebhook(context, request);
     });

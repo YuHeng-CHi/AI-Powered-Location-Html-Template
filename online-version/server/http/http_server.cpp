@@ -520,7 +520,7 @@ private:
                 || m_request.path.startsWith(QLatin1String("/api/")))
             && m_request.path != QLatin1String("/api/health")
             // WPS 表单推送需要外网可达；该端点自身用共享令牌鉴权，未配置令牌时返回 501
-            && m_request.path != QLatin1String("/api/integrations/wps/webhook")) {
+            && !m_request.path.startsWith(QLatin1String("/api/integrations/wps/webhook"))) {
             sendResponse(ov::HttpResponse::error(404, QStringLiteral("not_found"),
                                                  utf8Text(u8"接口不存在")));
             return;

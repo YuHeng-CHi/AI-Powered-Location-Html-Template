@@ -540,7 +540,9 @@ WPS 表单支持**数据推送**：有人提交时，WPS 直接把 JSON POST 到
 
 | 接口 | 说明 |
 | --- | --- |
-| `POST /api/integrations/wps/webhook?token=…` | WPS 回调入口；兼容 `{学号:…}`、`{title,value}`、`answers[]` 三种报文形态 |
+| `POST /api/integrations/wps/webhook/:token` | WPS 回调入口（推荐：令牌在路径里，不会被输入框截断） |
+| `POST /api/integrations/wps/webhook?token=…` | 同上，令牌在查询串 |
+| 任意 | 带 `bind_code` 的请求 → 原样回显，用于 WPS「校验并绑定」 |
 | `POST /api/admin/integrations/wps/webhook` | 生成/重置令牌，可传 `sessionId` 钉死目标场次 |
 
 字段识别是**模糊匹配**：key 里含「学号」「姓名」「今日状态/签到状态」「提交时间」「备注」即可，

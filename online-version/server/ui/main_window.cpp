@@ -597,7 +597,8 @@ void MainWindow::onStartWpsTunnel()
         if (!match.hasMatch())
             return;
         const QString base = match.captured(0);
-        const QString url = base + QStringLiteral("/api/integrations/wps/webhook?token=") + m_wpsToken;
+        // 令牌放路径：WPS 的地址输入框容易把 ?token=… 截掉
+        const QString url = base + QStringLiteral("/api/integrations/wps/webhook/") + m_wpsToken;
         m_wpsUrl->setText(url);
         m_wpsStatus->setText(QStringLiteral("运行中：%1").arg(base));
         m_wpsStop->setEnabled(true);
