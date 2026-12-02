@@ -1,3 +1,4 @@
+#include "http/rate_limiter.h"
 #include "http_server.h"
 
 #include "core/runtime.h"
@@ -15,6 +16,40 @@
 #include <QTcpSocket>
 #include <QTimer>
 #include <QtGlobal>
+
+namespace {
+
+/// 全局限流器：单机部署足够，多实例部署时每个实例各自计数
+ov::RateLimiter &globalRateLimiter()
+{
+    static ov::RateLimiter limiter;
+    return limiter;
+}
+
+/// 按接口类别选择限流策略：不同路径用不同额度
+struct RateRule
+{
+    int limit;
+    int windowSec;
+};
+
+RateRule rateRuleFor(const QString &path)
+{
+    // 登录/注册：防爆破（10 次/分钟/IP）
+    if (path.startsWith(QStringLiteral("/api/auth/")))
+        return {10, 60};
+    // WPS 推送：表单系统可能短时推送多条，但也要防刷（300 次/分钟/IP）
+    if (path.startsWith(QStringLiteral("/api/integrations/wps/webhook")))
+        return {300, 60};
+    // 其它业务接口：300 次/分钟/IP
+    if (path.startsWith(QStringLiteral("/api/")))
+        return {300, 60};
+    // 静态资源：1200 次/分钟/IP（防止被当 CDN 刷流量）
+    return {1200, 60};
+}
+
+} // namespace
+
 
 namespace {
 
@@ -526,6 +561,47 @@ private:
             return;
         }
 
+        // 0.5) 限流：按「来源 IP + 接口类别」滑动窗口，超出直接 429。
+        //      隧道（cpolar/ngrok）会在 X-Forwarded-For 里带真实用户 IP，
+        //      必须用它做键，否则所有公网用户会共享 127.0.0.1 一个桶。
+        //      本机直连（无转发头）属于开发/控制台流量，不限流，避免自测被误伤。
+        {
+            QString forwarded = m_request.header(QStringLiteral("x-forwarded-for")).trimmed();
+            if (forwarded.isEmpty())
+                forwarded = m_request.header(QStringLiteral("x-real-ip")).trimmed();
+            if (forwarded.contains(QLatin1Char(',')))
+                forwarded = forwarded.section(QLatin1Char(','), 0, 0).trimmed();
+
+            const QString peer = m_request.peerAddress.isEmpty()
+                                     ? (m_socket ? m_socket->peerAddress().toString() : QStringLiteral("-"))
+                                     : m_request.peerAddress;
+            QString ip = forwarded.isEmpty() ? peer : forwarded;
+            const bool loopback = ip == QLatin1String("127.0.0.1")
+                                  || ip == QLatin1String("::1")
+                                  || ip.startsWith(QLatin1String("::ffff:127."))
+                                  || ip.isEmpty() || ip == QLatin1String("-");
+            if (loopback && forwarded.isEmpty()) {
+                // 本机直连：只记录，不限流（公网流量一定带 X-Forwarded-For）
+            } else {
+            const RateRule rule = rateRuleFor(m_request.path);
+            int retryAfter = 1;
+            const QString bucket = m_request.path.startsWith(QStringLiteral("/api/auth/"))
+                                       ? QStringLiteral("auth")
+                                       : m_request.path.startsWith(QStringLiteral("/api/"))
+                                             ? QStringLiteral("api")
+                                             : QStringLiteral("static");
+            if (!globalRateLimiter().allow(ip + QLatin1Char('|') + bucket, rule.limit,
+                                           rule.windowSec, &retryAfter)) {
+                response = ov::HttpResponse::error(
+                    429, QStringLiteral("rate_limited"),
+                    utf8Text(u8"请求过于频繁，请稍后再试"));
+                response.setHeader(QStringLiteral("Retry-After"), QString::number(retryAfter));
+                sendResponse(response);
+                return;
+            }
+            }
+        }
+
         // 1) 路由优先（Router 内部已处理 HEAD → GET 的匹配）。
         if (m_router && m_router->dispatch(m_request, &response)) {
             sendResponse(response);
@@ -668,7 +744,6 @@ private:
 } // namespace
 
 namespace ov {
-
 HttpServer::HttpServer(Router *router, StaticFileServer *staticFiles, QObject *parent)
     : QObject(parent)
     , m_router(router)
