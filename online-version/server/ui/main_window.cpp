@@ -29,6 +29,7 @@
 #include <QMessageBox>
 #include <QInputDialog>
 #include <QProcess>
+#include <QCloseEvent>
 #include <QHeaderView>
 #include <QTableWidget>
 #include <QStandardPaths>
@@ -611,6 +612,17 @@ QString MainWindow::serviceUrl() const
     return localAddress(static_cast<quint16>(m_portSpin->value()));
 }
 
+
+void MainWindow::closeEvent(QCloseEvent *event)
+{
+    // 先停通道，再让进程退出：cpolar 的看护子进程不会自己走，
+    // 直接 kill 主进程会留下孤儿进程。
+    if (m_tunnel && m_tunnel->state() != QProcess::NotRunning) {
+        m_tunnel->kill();
+        m_tunnel->waitForFinished(3000);
+    }
+    QMainWindow::closeEvent(event);
+}
 
 void MainWindow::startTunnel(bool forNewForm)
 {
