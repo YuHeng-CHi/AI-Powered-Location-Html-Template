@@ -1,4 +1,4 @@
-#include "main_window.h"
+﻿#include "main_window.h"
 
 #include "api/api.h"
 #include "auth/session.h"
@@ -27,6 +27,10 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QMessageBox>
+#include <QProcess>
+#include <QStandardPaths>
+#include <QRandomGenerator>
+#include <QTcpSocket>
 #include <QPushButton>
 #include <QSpinBox>
 #include <QSignalBlocker>
@@ -408,6 +412,43 @@ QWidget *MainWindow::buildSettingsPage()
     modeHint->setWordWrap(true);
     maintLayout->addWidget(modeHint);
 
+
+    // ---- WPS 表单推送：一键起 cpolar 隧道 ----
+    auto *wpsBox = new QGroupBox(QStringLiteral("WPS 表单推送（一键启动公网隧道）"), maintBox);
+    auto *wpsLayout = new QVBoxLayout(wpsBox);
+    wpsLayout->setSpacing(8);
+
+    m_wpsStatus = new QLabel(QStringLiteral("未启动"), wpsBox);
+    m_wpsStatus->setObjectName(QStringLiteral("hint"));
+    wpsLayout->addWidget(m_wpsStatus);
+
+    m_wpsUrl = new QLineEdit(wpsBox);
+    m_wpsUrl->setReadOnly(true);
+    m_wpsUrl->setPlaceholderText(QStringLiteral("点「一键启动」后这里显示要粘到 WPS 表单里的地址"));
+    wpsLayout->addWidget(m_wpsUrl);
+
+    auto *wpsButtons = new QHBoxLayout;
+    m_wpsStart = new QPushButton(QStringLiteral("一键启动公网推送"), wpsBox);
+    m_wpsStart->setObjectName(QStringLiteral("primary"));
+    m_wpsStop = new QPushButton(QStringLiteral("停止隧道"), wpsBox);
+    m_wpsStop->setEnabled(false);
+    auto *wpsCopy = new QPushButton(QStringLiteral("复制地址"), wpsBox);
+    wpsCopy->setEnabled(false);
+    wpsButtons->addWidget(m_wpsStart);
+    wpsButtons->addWidget(m_wpsStop);
+    wpsButtons->addWidget(wpsCopy);
+    wpsButtons->addStretch(1);
+    wpsLayout->addLayout(wpsButtons);
+
+    auto *wpsHint = new QLabel(
+        QStringLiteral("说明：点一下会自动拉起 cpolar 隧道（指向本机 80 端口），拿到公网地址并拼好回调地址；"
+                       "把地址粘到 WPS 表单 → 设置 → 数据推送即可。cpolar 重启后地址会变，重新点一次再改 WPS。"),
+        wpsBox);
+    wpsHint->setObjectName(QStringLiteral("hint"));
+    wpsHint->setWordWrap(true);
+    wpsLayout->addWidget(wpsHint);
+    maintLayout->addWidget(wpsBox);
+
     auto *meta = new QLabel(QStringLiteral("数据库：%1\n静态目录：%2\n日志目录：%3")
                                 .arg(m_paths.dbPath, m_paths.webRoot, m_paths.logDir),
                             maintBox);
@@ -417,6 +458,10 @@ QWidget *MainWindow::buildSettingsPage()
     maintLayout->addWidget(meta);
     maintLayout->addStretch(1);
     layout->addWidget(maintBox, 1);
+
+    connect(m_wpsStart, &QPushButton::clicked, this, &MainWindow::onStartWpsTunnel);
+    connect(m_wpsStop, &QPushButton::clicked, this, &MainWindow::onStopWpsTunnel);
+    connect(wpsCopy, &QPushButton::clicked, this, &MainWindow::onCopyWpsUrl);
 
     connect(saveBtn, &QPushButton::clicked, this, &MainWindow::onSaveSettings);
     connect(backupBtn, &QPushButton::clicked, this, &MainWindow::onBackup);
@@ -490,6 +535,114 @@ QString MainWindow::serviceUrl() const
     if (m_controller->serviceRunning())
         return localAddress(m_controller->servicePort());
     return localAddress(static_cast<quint16>(m_portSpin->value()));
+}
+
+
+void MainWindow::onStartWpsTunnel()
+{
+    if (m_tunnel && m_tunnel->state() != QProcess::NotRunning) {
+        notify(this, QStringLiteral("隧道已在运行"), m_wpsUrl->text());
+        return;
+    }
+
+    Repository *repository = m_controller->repository();
+    if (!repository) {
+        notify(this, QStringLiteral("数据库未打开"), QStringLiteral("请先等控制台加载完数据库"));
+        return;
+    }
+
+    // 令牌：没有就生成一个存进设置
+    m_wpsToken = repository->setting(QStringLiteral("wps.webhookToken"));
+    if (m_wpsToken.isEmpty()) {
+        QByteArray raw(24, 0);
+        for (int i = 0; i < raw.size(); ++i)
+            raw[i] = static_cast<char>(QRandomGenerator::system()->bounded(256));
+        m_wpsToken = QString::fromLatin1(raw.toHex());
+        QString saveError;
+        if (!repository->setSetting(QStringLiteral("wps.webhookToken"), m_wpsToken, &saveError)) {
+            notify(this, QStringLiteral("保存令牌失败"), saveError);
+            return;
+        }
+    }
+
+    // cpolar 可执行文件：优先固定路径，其次 PATH
+    QString cpolar = QStringLiteral("D:/AAA_Software/Cpolar/cpolar.exe");
+    if (!QFileInfo::exists(cpolar)) {
+        cpolar = QStandardPaths::findExecutable(QStringLiteral("cpolar"));
+        if (cpolar.isEmpty()) {
+            notify(this, QStringLiteral("找不到 cpolar"),
+                   QStringLiteral("请把 cpolar.exe 放到 D:\\AAA_Software\\Cpolar\\，或装进 PATH。"));
+            return;
+        }
+    }
+
+    // 隧道指向 80（审核站）；没有监听就退回控制台自己的服务端口
+    int targetPort = 80;
+    if (!m_controller->serviceRunning()) {
+        QTcpSocket probe;
+        probe.connectToHost(QStringLiteral("127.0.0.1"), 80);
+        if (!probe.waitForConnected(300))
+            targetPort = m_portSpin->value();
+    } else {
+        targetPort = m_controller->servicePort();
+    }
+
+    m_tunnel = new QProcess(this);
+    m_tunnel->setProcessChannelMode(QProcess::MergedChannels);
+    connect(m_tunnel, &QProcess::readyRead, this, [this]() {
+        const QString text = QString::fromUtf8(m_tunnel->readAll());
+        const QRegularExpression re(
+            QStringLiteral("https://[a-z0-9-]+(?:\\.r\\d+)?\\.(?:vip\\.)?cpolar\\.(?:top|cn|io|com)"));
+        const QRegularExpressionMatch match = re.match(text);
+        if (!match.hasMatch())
+            return;
+        const QString base = match.captured(0);
+        const QString url = base + QStringLiteral("/api/integrations/wps/webhook?token=") + m_wpsToken;
+        m_wpsUrl->setText(url);
+        m_wpsStatus->setText(QStringLiteral("运行中：%1").arg(base));
+        m_wpsStop->setEnabled(true);
+        m_wpsStart->setEnabled(false);
+        QGuiApplication::clipboard()->setText(url);
+        notify(this, QStringLiteral("隧道已就绪（地址已复制）"),
+               QStringLiteral("把下面这段粘到 WPS 表单 → 设置 → 数据推送：\n\n%1").arg(url));
+    });
+    connect(m_tunnel, &QProcess::errorOccurred, this, [this](QProcess::ProcessError) {
+        m_wpsStatus->setText(QStringLiteral("启动失败：%1").arg(m_tunnel->errorString()));
+        m_wpsStart->setEnabled(true);
+        m_wpsStop->setEnabled(false);
+    });
+    connect(m_tunnel, QOverload<int, QProcess::ExitStatus>::of(&QProcess::finished), this,
+            [this](int, QProcess::ExitStatus) {
+        m_wpsStatus->setText(QStringLiteral("已停止"));
+        m_wpsStart->setEnabled(true);
+        m_wpsStop->setEnabled(false);
+    });
+
+    m_tunnel->start(cpolar, {QStringLiteral("http"), QString::number(targetPort), QStringLiteral("-log=stdout")});
+    m_wpsStatus->setText(QStringLiteral("正在启动 cpolar…"));
+    m_wpsStart->setEnabled(false);
+}
+
+void MainWindow::onStopWpsTunnel()
+{
+    if (!m_tunnel || m_tunnel->state() == QProcess::NotRunning)
+        return;
+    m_tunnel->kill();
+    m_tunnel->waitForFinished(3000);
+    m_wpsStatus->setText(QStringLiteral("已停止"));
+    m_wpsStart->setEnabled(true);
+    m_wpsStop->setEnabled(false);
+}
+
+void MainWindow::onCopyWpsUrl()
+{
+    const QString url = m_wpsUrl->text().trimmed();
+    if (url.isEmpty()) {
+        notify(this, QStringLiteral("还没有地址"), QStringLiteral("请先点「一键启动」"));
+        return;
+    }
+    QGuiApplication::clipboard()->setText(url);
+    notify(this, QStringLiteral("已复制"), url);
 }
 
 QString MainWindow::currentProfile() const

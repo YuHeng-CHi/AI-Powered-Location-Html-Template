@@ -1,10 +1,11 @@
-#pragma once
+﻿#pragma once
 
 #include "core/config.h"
 
 #include <QMainWindow>
 
 class QComboBox;
+class QProcess;
 class QLabel;
 class QLineEdit;
 class QSpinBox;
@@ -41,6 +42,10 @@ private slots:
     void onPurgeTokens();
     void onSaveSettings();
     void onRefreshOverview();
+    /// WPS 推送：一键起 cpolar 隧道并生成回调地址
+    void onStartWpsTunnel();
+    void onStopWpsTunnel();
+    void onCopyWpsUrl();
     void onOpenAttendance(qint64 sessionId);
     void updateStatusBar();
 
@@ -89,6 +94,14 @@ private:
     QLineEdit *m_classCourse = nullptr;
     QLineEdit *m_classTimeLabel = nullptr;
     QComboBox *m_siteModeBox = nullptr;
+
+    // WPS 表单推送（cpolar 隧道）
+    QProcess *m_tunnel = nullptr;
+    QLabel *m_wpsStatus = nullptr;
+    QLineEdit *m_wpsUrl = nullptr;
+    QPushButton *m_wpsStart = nullptr;
+    QPushButton *m_wpsStop = nullptr;
+    QString m_wpsToken;
 
     // 状态栏
     QLabel *m_statusService = nullptr;
