@@ -1,0 +1,64 @@
+﻿# ============================================================
+# scripts/check.ps1 · 一键自检
+# ------------------------------------------------------------
+# 顺序：停止旧进程 → 构建 → 前端语法 → 冒烟 → 审核模式
+# 任一步失败立即停止，并给出退出码。日常改完代码跑一次即可。
+#
+# 用法：
+#   powershell -ExecutionPolicy Bypass -File scripts/check.ps1
+#   powershell -ExecutionPolicy Bypass -File scripts/check.ps1 -SkipBuild
+# ============================================================
+param(
+    [switch]$SkipBuild,
+    [int]$SmokePort = 8620,
+    [int]$ReviewPort = 8621
+)
+
+$ErrorActionPreference = "Stop"
+$root = Split-Path -Parent $PSScriptRoot
+Set-Location $root
+
+function Step([string]$name) {
+    Write-Host ""
+    Write-Host ("===== " + $name + " =====") -ForegroundColor Cyan
+}
+
+Step "1/5 停止旧进程"
+& powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot "stop-all.ps1") | Out-Null
+Start-Sleep -Seconds 2
+
+if (-not $SkipBuild) {
+    Step "2/5 构建后端"
+    if (Test-Path "build\attendance_server.exe") {
+        Remove-Item "build\attendance_server.exe" -Force -ErrorAction SilentlyContinue
+    }
+    & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot "..\build.ps1")
+    if ($LASTEXITCODE -ne 0) { throw "构建失败（exit $LASTEXITCODE）" }
+} else {
+    Step "2/5 构建（已跳过）"
+}
+
+Step "3/5 前端语法检查"
+$jsFiles = Get-ChildItem "web/src/js" -Recurse -Filter "*.js" | Sort-Object FullName
+$bad = 0
+foreach ($file in $jsFiles) {
+    & node --check $file.FullName 2>$null
+    if ($LASTEXITCODE -ne 0) {
+        Write-Host ("  [FAIL] " + $file.Name) -ForegroundColor Red
+        $bad++
+    }
+}
+Write-Host ("  检查 {0} 个 JS 文件，失败 {1} 个" -f $jsFiles.Count, $bad)
+if ($bad -gt 0) { throw "前端语法检查失败" }
+
+Step "4/5 冒烟测试"
+& powershell -NoProfile -ExecutionPolicy Bypass -File "tests\release-smoke.ps1" -Port $SmokePort
+if ($LASTEXITCODE -ne 0) { throw "冒烟测试失败（exit $LASTEXITCODE）" }
+
+Step "5/5 审核模式测试"
+& powershell -NoProfile -ExecutionPolicy Bypass -File "tests\review-mode-check.ps1" -Port $ReviewPort
+if ($LASTEXITCODE -ne 0) { throw "审核模式测试失败（exit $LASTEXITCODE）" }
+
+Write-Host ""
+Write-Host "全部通过：构建 + 前端语法 + 冒烟 + 审核模式" -ForegroundColor Green
+exit 0

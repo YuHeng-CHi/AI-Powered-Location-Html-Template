@@ -717,3 +717,42 @@ UI 回归：`node tests\cdp-admin.mjs`（后台逐页截图）与 `tests\capture
 **忘记管理员密码** → 桌面控制台 → 用户 → 选中账号 → 重置密码（需已登录的桌面端，本机可用）。
 **想恢复演示版行为** → 解注释 `login.html` 的演示区块与 `index.html` 的 `data.js` 引用，
 并恢复 `login.js` 里的 `bindDemoAccounts()`；生产环境请勿这样做。
+
+## 项目结构（v3）
+
+~~~
+server/
+  api/        接口层（路由、鉴权、序列化，响应统一 {ok,data,error}）
+  service/    业务用例（签到、暂存、报告、集成）
+  db/         数据访问（SQL + 仓储实现）
+  domain/     模型与考勤规则（纯逻辑）
+  http/       HTTP 协议层（连接、限流、静态文件）
+  ui/         Qt 桌面控制台（五个标签页，直连数据库/服务）
+  ports/      抽象接口（为替换实现预留）
+  core/       基础设施（配置、日志、错误码）
+web/
+  src/js/core/        网络层、DOM、格式化
+  src/js/entries/     每页一个 ES Module 入口
+  src/js/features/    页面特性模块（admin/util 等）
+  src/css/            样式（tokens/base/components 逐步拆分中）
+docs/         API、表单模板、重构方案
+tests/        冒烟（101 项）与审核模式（42 项）测试
+~~~
+
+前端约定：**全局库（charts/sky）用经典脚本，页面逻辑一律 ES Module 单入口**。
+
+## 一键自检
+
+~~~powershell
+powershell -ExecutionPolicy Bypass -File scripts/check.ps1
+~~~
+
+依次执行：停进程 → 构建 → 前端语法 → 冒烟测试 → 审核模式测试，任一步失败立即退出非零。
+
+## 安全基线
+
+- 应用层滑动窗口限流：按 `X-Forwarded-For` 分桶（隧道场景取真实 IP），本机直连豁免
+- 登录失败按「IP+账号」计数，超限 429
+- SQL 全部参数绑定；动态表名/列名经白名单 + 转义
+- 响应头：`X-Content-Type-Options` / `X-Frame-Options: DENY` / `Referrer-Policy`
+- 审核模式只放行 `/api/health` 与 WPS 推送端点，其余 `/api/**` 一律 404
