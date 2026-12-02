@@ -178,6 +178,92 @@ void readCommonOptions(const QCommandLineParser &parser, CommandLine *out)
     out->keepConsole = parser.isSet(QStringLiteral("keep-console"));
 }
 
+
+/// 维护命令：打印/重置 WPS 表单回调地址（审核模式下后台页面不可用，用这个取）。
+int runWpsWebhookInfo(int argc, char *argv[])
+{
+    prepareConsole();
+    QCoreApplication app(argc, argv);
+    QCoreApplication::setApplicationName(QStringLiteral("class-checkin-online"));
+
+    QCommandLineParser parser;
+    parser.setApplicationDescription(QStringLiteral("WPS 表单回调地址"));
+    CommandLine cmd;
+    addCommonOptions(parser);
+    const QCommandLineOption wpsOption(QStringLiteral("wps-webhook"),
+                                       QStringLiteral("打印 WPS 表单回调地址"));
+    const QCommandLineOption rotateOption(QStringLiteral("rotate"),
+                                          QStringLiteral("重新生成回调令牌"));
+    parser.addOption(wpsOption);
+    parser.addOption(rotateOption);
+    parser.process(app);
+    readCommonOptions(parser, &cmd);
+
+    QTextStream &out = console();
+    ov::AppPaths paths = ov::AppPaths::resolve(cmd.webRoot, cmd.db);
+    QString error;
+    if (!paths.ensureDirectories(&error)) {
+        out << "错误：" << error << Qt::endl;
+        return 3;
+    }
+
+    ov::Database database;
+    if (!database.open(paths.dbPath, &error)) {
+        out << "错误：数据库打开失败：" << error << Qt::endl;
+        return 4;
+    }
+    ov::Repository repository(database);
+
+    QString token = repository.setting(QStringLiteral("wps.webhookToken"));
+    if (token.isEmpty() || parser.isSet(rotateOption)) {
+        token = QString::fromLatin1(QRandomGenerator::system()->generate64() != 0
+                                        ? QByteArray::number(QRandomGenerator::system()->generate64(), 16)
+                                        : QByteArray("fallback"));
+        QByteArray raw(24, 0);
+        for (int i = 0; i < raw.size(); ++i)
+            raw[i] = static_cast<char>(QRandomGenerator::system()->bounded(256));
+        token = QString::fromLatin1(raw.toHex());
+        QString saveError;
+        if (!repository.setSetting(QStringLiteral("wps.webhookToken"), token, &saveError)) {
+            out << "错误：保存令牌失败：" << saveError << Qt::endl;
+            return 5;
+        }
+        out << "（已生成新令牌，旧的立即失效）" << Qt::endl;
+    }
+
+    const QString pinned = repository.setting(QStringLiteral("wps.sessionId"));
+    ov::AppSettings settings = ov::AppSettings::load(paths);
+    const quint16 port = settings.port;
+
+    out << Qt::endl;
+    out << "==============================================================" << Qt::endl;
+    out << "  WPS 表单数据推送（Webhook）" << Qt::endl;
+    out << "--------------------------------------------------------------" << Qt::endl;
+    out << "  令牌 : " << token << Qt::endl;
+    out << "  路径 : /api/integrations/wps/webhook?token=" << token << Qt::endl;
+    out << "  本机 : http://127.0.0.1:" << port << "/api/integrations/wps/webhook?token=" << token << Qt::endl;
+    out << "  公网 : https://<你的域名或 cpolar 地址>/api/integrations/wps/webhook?token=" << token << Qt::endl;
+    if (!pinned.isEmpty())
+        out << "  固定场次 : #" << pinned << Qt::endl;
+    out << "--------------------------------------------------------------" << Qt::endl;
+    out << "  用法：WPS 表单 → 设置 → 数据推送 → 粘贴上面的公网地址" << Qt::endl;
+    out << "  换令牌：加 --rotate 再跑一次" << Qt::endl;
+    out << "==============================================================" << Qt::endl;
+    out << Qt::flush;
+
+    database.close();
+    return 0;
+}
+
+bool isWpsWebhookCommand(int argc, char *argv[])
+{
+    for (int i = 1; i < argc; ++i) {
+        if (std::strcmp(argv[i], "--wps-webhook") == 0)
+            return true;
+    }
+    return false;
+}
+
 /// 生成便于口头/手抄的强密码（去掉 0/O/1/l/I 等易混字符）。
 QString generateReadablePassword(int length = 16)
 {
@@ -508,6 +594,8 @@ int main(int argc, char *argv[])
 {
     if (isResetPasswordCommand(argc, argv))
         return runResetAdminPassword(argc, argv);
+    if (isWpsWebhookCommand(argc, argv))
+        return runWpsWebhookInfo(argc, argv);
     if (wantsHeadless(argc, argv))
         return runHeadless(argc, argv);
     return runGui(argc, argv);

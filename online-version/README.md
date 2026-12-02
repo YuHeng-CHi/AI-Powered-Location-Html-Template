@@ -555,6 +555,38 @@ WPS 表单支持**数据推送**：有人提交时，WPS 直接把 JSON POST 到
 
 > 前提：你的回调地址要能被 WPS 从公网访问（最好 https），且 WPS 套餐支持数据推送。
 > 局域网/内网机器收不到推送，这种情况继续用 CSV 导入或 `scripts/wps-sync.ps1`。
+### 公网出口：cpolar 隧道
+
+WPS 要能访问到你的回调地址。本机没有公网 IP 时，用 cpolar 拉一条隧道：
+
+```powershell
+# 把本地 80 端口（审核站）暴露出去，并打印可粘贴的回调地址
+powershell -ExecutionPolicy Bypass -File scripts\cpolar-tunnel.ps1 -Port 80
+
+# 停掉隧道
+powershell -ExecutionPolicy Bypass -File scripts\cpolar-tunnel.ps1 -Stop
+```
+
+脚本会输出形如：
+
+```
+回调地址：https://2e6b2bd0.r8.cpolar.top/api/integrations/wps/webhook?token=9d74a1…
+```
+
+把它填进 WPS 表单 → 设置 → 数据推送即可。
+
+**审核模式下也能用**：`review` 模式默认把 `/api` 全关，但单独放行了
+`/api/integrations/wps/webhook`（它自己有令牌校验），所以隧道指向审核站也能收推送。
+
+取令牌/看地址（审核模式下后台页面不可用，用这个）：
+
+```powershell
+.\build\attendance_server.exe --wps-webhook          # 打印令牌与回调地址
+.\build\attendance_server.exe --wps-webhook --rotate # 换新令牌（旧的立即失效）
+```
+
+> cpolar 免费版每次重启地址都会变（`xxxx.rN.cpolar.top`）。地址变了要回 WPS 改一次。
+> 想固定：cpolar 配置里已有自定义域名 `zaixuexidefish.cc`，需把隧道目标端口和证书对齐。
 ### 模板与脚本（WPS 没有开放接口，能自动的都做了）
 
 | 文件 | 作用 |
