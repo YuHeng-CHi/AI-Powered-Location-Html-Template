@@ -199,6 +199,6 @@ CSV 表头（导入时中英文均可）：
 - 成功判断只看 `ok`；不要依赖 HTTP 状态码以外的字段。
 - `/api/health` 已改为**双形状**：同时保留 `service/version/time/uptimeSeconds` 平铺字段与 `data` 包络，供旧脚本平滑过渡。
 
-**例外**：登录/注册是例外——它们需要在同一响应上挂 `Set-Cookie`，目前仍返回平铺字段（`ok/token/user/expiresAt`），前端 `api.js` 两种形状都兼容。
+**登录/注册也已统一**：`data` 里带 `token/expiresAt/user`，同时 `Set-Cookie` 仍挂在同一响应上（前端 `api.js` 会自动摊平，页面代码照旧读 `token/user`）。
 
 迁移顺序：新接口直接写 `api::ok()` / `api::fail()`；旧接口逐个补 `data` 字段，前端 `web/src/js/api.js` 负责兼容两种形状。

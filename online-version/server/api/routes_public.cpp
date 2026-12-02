@@ -282,11 +282,16 @@ void registerPublicRoutes(Router &router, ApiContext &ctx)
 
         const int maxAge = auth::SessionManager::tokenLifetimeSeconds(remember);
 
+        // 协议 v2 包络；Set-Cookie 仍挂在同一个响应对象上
+        QJsonObject data;
+        data.insert(QStringLiteral("token"), token);
+        data.insert(QStringLiteral("expiresAt"), auth::toIsoString(expiresAt));
+        data.insert(QStringLiteral("user"), api::toJson(loggedIn));
+
         QJsonObject payload;
         payload.insert(QStringLiteral("ok"), true);
-        payload.insert(QStringLiteral("token"), token);
-        payload.insert(QStringLiteral("expiresAt"), auth::toIsoString(expiresAt));
-        payload.insert(QStringLiteral("user"), api::toJson(loggedIn));
+        payload.insert(QStringLiteral("data"), data);
+        payload.insert(QStringLiteral("error"), QJsonValue::Null);
 
         HttpResponse response = HttpResponse::json(200, payload);
         // 同时下发 HttpOnly Cookie：下次打开页面不用再登录
@@ -402,11 +407,16 @@ void registerPublicRoutes(Router &router, ApiContext &ctx)
         recordAudit(ctx, request, newCaller, QStringLiteral("auth.register"),
                     QStringLiteral("注册并绑定学生 %1（%2）").arg(student.name, student.studentNo));
 
+        // 协议 v2 包络；Set-Cookie 仍挂在同一个响应对象上
+        QJsonObject data;
+        data.insert(QStringLiteral("token"), token);
+        data.insert(QStringLiteral("expiresAt"), auth::toIsoString(expiresAt));
+        data.insert(QStringLiteral("user"), api::toJson(*authenticated));
+
         QJsonObject payload;
         payload.insert(QStringLiteral("ok"), true);
-        payload.insert(QStringLiteral("token"), token);
-        payload.insert(QStringLiteral("expiresAt"), auth::toIsoString(expiresAt));
-        payload.insert(QStringLiteral("user"), api::toJson(*authenticated));
+        payload.insert(QStringLiteral("data"), data);
+        payload.insert(QStringLiteral("error"), QJsonValue::Null);
 
         HttpResponse response = HttpResponse::json(200, payload);
         response.addHeader(QStringLiteral("Set-Cookie"),
