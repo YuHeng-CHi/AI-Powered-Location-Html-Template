@@ -84,8 +84,11 @@ try {
     $nodeExit = $LASTEXITCODE
 }
 finally {
-    if ($edge) { try { Stop-Process -Id $edge.Id -Force -ErrorAction SilentlyContinue } catch { } }
-    Get-Process msedge -ErrorAction SilentlyContinue | ForEach-Object { try { $_.Kill() } catch { } }
+    # 只关闭本脚本启动的 Edge 进程树，绝不动用户自己开着的浏览器
+    if ($edge) {
+        try { & taskkill /PID $edge.Id /T /F *> $null } catch { }
+        try { Stop-Process -Id $edge.Id -Force -ErrorAction SilentlyContinue } catch { }
+    }
     Remove-Item -Recurse -Force $profileDir -ErrorAction SilentlyContinue
     if ($server) { try { Stop-Process -Id $server.Id -Force -ErrorAction SilentlyContinue } catch { } }
     foreach ($f in @($tmpDb, ($tmpDb + "-wal"), ($tmpDb + "-shm"))) {

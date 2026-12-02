@@ -186,3 +186,7 @@ tests/tmp/
 
 # 重构前的源码备份包
 online-version-backups/
+
+# 自动化 UI 回归生成的截图与报告（每次运行产物，不入库）
+online-version/tests/screenshots/ui/
+online-version/tests/tmp/
