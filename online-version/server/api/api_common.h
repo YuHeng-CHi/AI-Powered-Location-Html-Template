@@ -17,6 +17,14 @@ namespace ov {
 
 // ---------------- 响应构造 ----------------
 HttpResponse jsonOk(const QJsonObject &extra = QJsonObject());
+
+// ---------------- 统一响应包络（协议 v2） ----------------
+// 新接口一律返回 { ok, data, error }：
+//   成功：{ "ok": true,  "data": {...}, "error": null }
+//   失败：{ "ok": false, "data": null, "error": { "code": "...", "message": "..." } }
+// 错误码取值见 core/error_codes.h；旧接口暂保持平铺字段，后续逐个迁移。
+HttpResponse ok(const QJsonObject &data = QJsonObject());
+HttpResponse fail(int status, const QString &code, const QString &message);
 HttpResponse badRequest(const QString &message);
 HttpResponse unauthorizedResponse();
 HttpResponse forbiddenResponse();

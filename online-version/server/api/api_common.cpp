@@ -19,6 +19,28 @@ HttpResponse jsonOk(const QJsonObject &extra)
     return HttpResponse::json(200, payload);
 }
 
+HttpResponse ok(const QJsonObject &data)
+{
+    QJsonObject payload;
+    payload.insert(QStringLiteral("ok"), true);
+    payload.insert(QStringLiteral("data"), data);
+    payload.insert(QStringLiteral("error"), QJsonValue::Null);
+    return HttpResponse::json(200, payload);
+}
+
+HttpResponse fail(int status, const QString &code, const QString &message)
+{
+    QJsonObject error;
+    error.insert(QStringLiteral("code"), code);
+    error.insert(QStringLiteral("message"), message);
+
+    QJsonObject payload;
+    payload.insert(QStringLiteral("ok"), false);
+    payload.insert(QStringLiteral("data"), QJsonValue::Null);
+    payload.insert(QStringLiteral("error"), error);
+    return HttpResponse::json(status, payload);
+}
+
 HttpResponse badRequest(const QString &message)
 {
     return HttpResponse::error(400, QStringLiteral("bad_request"), message);

@@ -136,14 +136,17 @@ void registerPublicRoutes(Router &router, ApiContext &ctx)
 
     // ---------------- 健康检查（公开） ----------------
     router.add(QStringLiteral("GET"), QStringLiteral("/api/health"), [](const HttpRequest &) {
-        QJsonObject payload;
-        payload.insert(QStringLiteral("ok"), true);
-        payload.insert(QStringLiteral("service"), QStringLiteral("class-checkin-online"));
-        payload.insert(QStringLiteral("version"), QString::fromLatin1(kAppVersion));
-        payload.insert(QStringLiteral("time"), auth::currentIsoString());
-        payload.insert(QStringLiteral("uptimeSeconds"),
-                       QJsonValue(static_cast<double>(ServerRuntime::instance().uptimeSeconds())));
-        return HttpResponse::json(200, payload);
+        // 双形状：新协议 data 字段 + 旧字段平铺（平滑迁移期）
+        QJsonObject data;
+        data.insert(QStringLiteral("service"), QStringLiteral("class-checkin-online"));
+        data.insert(QStringLiteral("version"), QString::fromLatin1(kAppVersion));
+        data.insert(QStringLiteral("time"), auth::currentIsoString());
+        data.insert(QStringLiteral("uptimeSeconds"),
+                    QJsonValue(static_cast<double>(ServerRuntime::instance().uptimeSeconds())));
+
+        QJsonObject payload = data;          // 旧字段平铺（向后兼容）
+        payload.insert(QStringLiteral("data"), data);  // 新协议包络
+        return jsonOk(payload);              // jsonOk 负责补 ok:true
     });
 
     // ---------------- 访问口令（公开） ----------------

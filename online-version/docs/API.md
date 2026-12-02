@@ -52,7 +52,7 @@
 
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
-| GET | `/api/health` | `{ok,service,version,time,uptimeSeconds}` |
+| GET | `/api/health` | `{ok,service,version,time,uptimeSeconds,data:{...}}`（双形状） |
 | POST | `/api/auth/login` | `{username,password,remember}` → `{token,expiresAt,user}`，并下发 `ov_session` Cookie |
 | POST | `/api/auth/register` | 学生自助注册：`{username,password,studentNo,displayName?,inviteCode?}`，成功即登录 |
 
@@ -185,3 +185,18 @@ CSV 表头（导入时中英文均可）：
 
 安全头：`X-Content-Type-Options: nosniff`、`X-Frame-Options: DENY`、`Referrer-Policy: no-referrer`；
 目录穿越（`..`、`%2e%2e`、反斜杠）一律 403/404。
+
+## 响应包络（协议 v2）
+
+新接口统一返回下面的结构（旧接口暂时保持平铺字段，迁移期两者并存）：
+
+```json
+{ "ok": true,  "data": { },  "error": null }
+{ "ok": false, "data": null, "error": { "code": "INVALID_TOKEN", "message": "..." } }
+```
+
+- 错误码统一取自 `server/core/error_codes.h`，前端 `web/src/js/core/format.js` 只做展示。
+- 成功判断只看 `ok`；不要依赖 HTTP 状态码以外的字段。
+- `/api/health` 已改为**双形状**：同时保留 `service/version/time/uptimeSeconds` 平铺字段与 `data` 包络，供旧脚本平滑过渡。
+
+迁移顺序：新接口直接写 `api::ok()` / `api::fail()`；旧接口逐个补 `data` 字段，前端 `web/src/js/api.js` 负责兼容两种形状。
