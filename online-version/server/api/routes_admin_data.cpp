@@ -40,7 +40,7 @@ void registerAdminDataRoutes(Router &router, ApiContext &context)
         QJsonObject payload;
         payload.insert(QStringLiteral("students"), array);
         payload.insert(QStringLiteral("total"), array.size());
-        return okDual(payload);
+        return ov::ok(payload);
     });
 
     router.add(QStringLiteral("POST"), QStringLiteral("/api/admin/students"),
@@ -68,7 +68,7 @@ void registerAdminDataRoutes(Router &router, ApiContext &context)
         row.id = newId;
         QJsonObject payload;
         payload.insert(QStringLiteral("student"), api::toJson(row));
-        return okDual(payload);
+        return ov::ok(payload);
     });
 
     router.add(QStringLiteral("PATCH"), QStringLiteral("/api/admin/students/:id"),
@@ -103,7 +103,7 @@ void registerAdminDataRoutes(Router &router, ApiContext &context)
 
         QJsonObject payload;
         payload.insert(QStringLiteral("student"), api::toJson(row));
-        return okDual(payload);
+        return ov::ok(payload);
     });
 
     router.add(QStringLiteral("DELETE"), QStringLiteral("/api/admin/students/:id"),
@@ -156,7 +156,7 @@ void registerAdminDataRoutes(Router &router, ApiContext &context)
         payload.insert(QStringLiteral("total"), total);
         payload.insert(QStringLiteral("limit"), limit);
         payload.insert(QStringLiteral("offset"), offset);
-        return okDual(payload);
+        return ov::ok(payload);
     });
 
     router.add(QStringLiteral("POST"), QStringLiteral("/api/admin/sessions"),
@@ -187,7 +187,7 @@ void registerAdminDataRoutes(Router &router, ApiContext &context)
 
         QJsonObject payload;
         payload.insert(QStringLiteral("session"), api::toJson(created));
-        return okDual(payload);
+        return ov::ok(payload);
     });
 
     router.add(QStringLiteral("PATCH"), QStringLiteral("/api/admin/sessions/:id"),
@@ -234,7 +234,7 @@ void registerAdminDataRoutes(Router &router, ApiContext &context)
 
         QJsonObject payload;
         payload.insert(QStringLiteral("session"), api::toJson(row));
-        return okDual(payload);
+        return ov::ok(payload);
     });
 
     router.add(QStringLiteral("DELETE"), QStringLiteral("/api/admin/sessions/:id"),
@@ -293,7 +293,7 @@ void registerAdminDataRoutes(Router &router, ApiContext &context)
         QJsonObject payload;
         payload.insert(QStringLiteral("session"), api::toJson(session));
         payload.insert(QStringLiteral("records"), records);
-        return okDual(payload);
+        return ov::ok(payload);
     });
 
     router.add(QStringLiteral("PUT"), QStringLiteral("/api/admin/sessions/:id/attendance"),
@@ -354,7 +354,7 @@ void registerAdminDataRoutes(Router &router, ApiContext &context)
             return internalError(dbError);
         QJsonObject payload;
         payload.insert(QStringLiteral("session"), api::toJson(session));
-        return okDual(payload);
+        return ov::ok(payload);
     });
 
     // ---------------- 座位 ----------------
@@ -377,7 +377,7 @@ void registerAdminDataRoutes(Router &router, ApiContext &context)
         payload.insert(QStringLiteral("seats"), seats);
         payload.insert(QStringLiteral("rows"), 6);
         payload.insert(QStringLiteral("cols"), 4);
-        return okDual(payload);
+        return ov::ok(payload);
     });
 
     router.add(QStringLiteral("PUT"), QStringLiteral("/api/admin/sessions/:id/seats"),

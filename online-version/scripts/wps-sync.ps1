@@ -29,11 +29,24 @@ param(
 $ErrorActionPreference = 'Stop'
 try { chcp 65001 | Out-Null; [Console]::OutputEncoding = [System.Text.Encoding]::UTF8 } catch { }
 
+function Expand-ApiEnvelope($obj) {
+    # 协议 v2：{ ok, data } → 平铺，兼容脚本里直接读字段
+    if ($null -eq $obj) { return $obj }
+    $names = $obj.PSObject.Properties.Name
+    if (($names -contains 'ok') -and ($names -contains 'data') -and ($obj.data -is [pscustomobject])) {
+        $merged = @{}
+        $obj.data.PSObject.Properties | ForEach-Object { $merged[$_.Name] = $_.Value }
+        $merged['ok'] = $obj.ok
+        return [pscustomobject]$merged
+    }
+    return $obj
+}
+
 $base = 'http://127.0.0.1:' + $Port
 
 function Login {
     $body = @{ username = 'admin'; password = $AdminPassword } | ConvertTo-Json
-    $resp = Invoke-RestMethod ($base + '/api/auth/login') -Method Post -ContentType 'application/json; charset=utf-8' -Body $body
+    $login = Expand-ApiEnvelope (Invoke-RestMethod ($base + '/api/auth/login') -Method Post -ContentType 'application/json; charset=utf-8' -Body $body
     return $resp.token
 }
 
@@ -76,7 +89,7 @@ function SyncOnce([string]$csvPath, $headers) {
     }
 
     try {
-        $result = Invoke-RestMethod ($base + '/api/integrations/wps/import') -Method Post `
+        $result = Expand-ApiEnvelope (Invoke-RestMethod ($base + '/api/integrations/wps/import') -Method Post `
             -ContentType 'application/json; charset=utf-8' -Headers $headers -Body ($payload | ConvertTo-Json -Depth 5)
     } catch {
         $msg = $_.Exception.Message

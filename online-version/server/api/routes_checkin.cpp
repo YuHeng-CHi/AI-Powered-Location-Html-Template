@@ -482,7 +482,7 @@ HttpResponse handleWpsWebhook(const ApiContext &context, const HttpRequest &requ
     payload.insert(QStringLiteral("status"), staged.status);
     payload.insert(QStringLiteral("outcome"), staged.outcome);
     payload.insert(QStringLiteral("message"), staged.message);
-    return okDual(payload);
+    return ov::ok(payload);
 }
 
 
@@ -684,7 +684,7 @@ HttpResponse importWpsCheckins(const ApiContext &context, const HttpRequest &req
     payload.insert(QStringLiteral("rejected"), rejected);
     payload.insert(QStringLiteral("force"), force);
     payload.insert(QStringLiteral("details"), details);
-    return okDual(payload);
+    return ov::ok(payload);
 }
 
 HttpResponse policyRejection(const checkin::Result &result)
@@ -785,7 +785,7 @@ void registerCheckinRoutes(Router &router, ApiContext &context)
         payload.insert(QStringLiteral("total"), total);
         payload.insert(QStringLiteral("limit"), limit);
         payload.insert(QStringLiteral("offset"), offset);
-        return okDual(payload);
+        return ov::ok(payload);
     });
 
     // ---------------- 渠道能力矩阵（给前端/运维看的自描述） ----------------
@@ -811,7 +811,7 @@ void registerCheckinRoutes(Router &router, ApiContext &context)
         payload.insert(QStringLiteral("intentActions"),
                        QJsonArray({QStringLiteral("checkin"), QStringLiteral("leave"),
                                    QStringLiteral("query"), QStringLiteral("none")}));
-        return okDual(payload);
+        return ov::ok(payload);
     });
 
     // ---------------- 教室（地理围栏） ----------------
@@ -834,7 +834,7 @@ void registerCheckinRoutes(Router &router, ApiContext &context)
         QJsonObject payload;
         payload.insert(QStringLiteral("classrooms"), array);
         payload.insert(QStringLiteral("total"), array.size());
-        return okDual(payload);
+        return ov::ok(payload);
     });
 
     router.add(QStringLiteral("POST"), QStringLiteral("/api/admin/classrooms"),
@@ -866,7 +866,7 @@ void registerCheckinRoutes(Router &router, ApiContext &context)
         row.id = newId;
         QJsonObject payload;
         payload.insert(QStringLiteral("classroom"), api::toJson(row));
-        return okDual(payload);
+        return ov::ok(payload);
     });
 
     router.add(QStringLiteral("PATCH"), QStringLiteral("/api/admin/classrooms/:id"),
@@ -908,7 +908,7 @@ void registerCheckinRoutes(Router &router, ApiContext &context)
 
         QJsonObject payload;
         payload.insert(QStringLiteral("classroom"), api::toJson(row));
-        return okDual(payload);
+        return ov::ok(payload);
     });
 
     router.add(QStringLiteral("DELETE"), QStringLiteral("/api/admin/classrooms/:id"),
@@ -949,7 +949,7 @@ void registerCheckinRoutes(Router &router, ApiContext &context)
         QJsonObject payload;
         payload.insert(QStringLiteral("clients"), array);
         payload.insert(QStringLiteral("total"), array.size());
-        return okDual(payload);
+        return ov::ok(payload);
     });
 
     router.add(QStringLiteral("POST"), QStringLiteral("/api/admin/clients"),
@@ -982,7 +982,7 @@ void registerCheckinRoutes(Router &router, ApiContext &context)
         // 明文只在这里返回一次，服务端只存哈希
         payload.insert(QStringLiteral("apiKey"), plainKey);
         payload.insert(QStringLiteral("scopes"), scopes);
-        return okDual(payload);
+        return ov::ok(payload);
     });
 
     router.add(QStringLiteral("POST"), QStringLiteral("/api/admin/clients/:id/rotate"),
@@ -1016,7 +1016,7 @@ void registerCheckinRoutes(Router &router, ApiContext &context)
         QJsonObject payload;
         payload.insert(QStringLiteral("id"), QJsonValue(newId));
         payload.insert(QStringLiteral("apiKey"), plainKey);
-        return okDual(payload);
+        return ov::ok(payload);
     });
 
     router.add(QStringLiteral("DELETE"), QStringLiteral("/api/admin/clients/:id"),
@@ -1269,7 +1269,7 @@ void registerCheckinRoutes(Router &router, ApiContext &context)
         // Free：已经空闲到期，但还没有定向场次——保持未归属，等老师指定
         payload.insert(QStringLiteral("idle"), idle && targetId <= 0);
         payload.insert(QStringLiteral("idleMinutes"), idleMinutes);
-        return okDual(payload);
+        return ov::ok(payload);
     });
 
     router.add(QStringLiteral("POST"), QStringLiteral("/api/admin/wps/config"),
@@ -1358,7 +1358,7 @@ void registerCheckinRoutes(Router &router, ApiContext &context)
         payload.insert(QStringLiteral("items"), items);
         payload.insert(QStringLiteral("count"), items.size());
         payload.insert(QStringLiteral("idleMinutes"), context.staging->idleMinutes());
-        return okDual(payload);
+        return ov::ok(payload);
     });
 
     router.add(QStringLiteral("POST"), QStringLiteral("/api/admin/staging/archive"),
@@ -1390,7 +1390,7 @@ void registerCheckinRoutes(Router &router, ApiContext &context)
         QJsonObject payload;
         payload.insert(QStringLiteral("accepted"), accepted);
         payload.insert(QStringLiteral("sessionId"), QJsonValue(sessionId));
-        return okDual(payload);
+        return ov::ok(payload);
     });
 
     // 手工认领：把「查无此人」的暂存记录指到某个学生
@@ -1428,7 +1428,7 @@ void registerCheckinRoutes(Router &router, ApiContext &context)
         payload.insert(QStringLiteral("id"), QJsonValue(id));
         payload.insert(QStringLiteral("studentNo"), student.studentNo);
         payload.insert(QStringLiteral("studentName"), student.name);
-        return okDual(payload);
+        return ov::ok(payload);
     });
 
     router.add(QStringLiteral("DELETE"), QStringLiteral("/api/admin/staging/:id"),
@@ -1547,7 +1547,7 @@ void registerCheckinRoutes(Router &router, ApiContext &context)
         payload.insert(QStringLiteral("duplicate"),
                        result.outcome == checkin::Outcome::Duplicate);
         payload.insert(QStringLiteral("message"), result.message);
-        return okDual(payload);
+        return ov::ok(payload);
     });
 
     router.add(QStringLiteral("POST"), QStringLiteral("/api/admin/staging/clear"),
@@ -1566,7 +1566,7 @@ void registerCheckinRoutes(Router &router, ApiContext &context)
                     QStringLiteral("清空暂存 %1 条").arg(removed));
         QJsonObject payload;
         payload.insert(QStringLiteral("removed"), removed);
-        return okDual(payload);
+        return ov::ok(payload);
     });
 
     router.add(QStringLiteral("POST"), QStringLiteral("/api/admin/staging/sweep"),
@@ -1581,7 +1581,7 @@ void registerCheckinRoutes(Router &router, ApiContext &context)
         payload.insert(QStringLiteral("archived"), accepted);
         if (!sweepError.isEmpty())
             payload.insert(QStringLiteral("message"), sweepError);
-        return okDual(payload);
+        return ov::ok(payload);
     });
 
     // ---------------- WPS 表单数据推送（Webhook）----------------
@@ -1675,7 +1675,7 @@ void registerCheckinRoutes(Router &router, ApiContext &context)
         QJsonObject payload;
         payload.insert(QStringLiteral("identities"), array);
         payload.insert(QStringLiteral("total"), array.size());
-        return okDual(payload);
+        return ov::ok(payload);
     });
 
     router.add(QStringLiteral("POST"), QStringLiteral("/api/admin/identities"),
@@ -1790,7 +1790,7 @@ void registerCheckinRoutes(Router &router, ApiContext &context)
         QJsonObject payload;
         payload.insert(QStringLiteral("msgId"), msgId);
         payload.insert(QStringLiteral("queued"), true);
-        return okDual(payload);
+        return ov::ok(payload);
     });
 
     // ---------------- WPS 文档导入 / 导出（规范化表格） ----------------
@@ -1827,7 +1827,7 @@ void registerCheckinRoutes(Router &router, ApiContext &context)
             payload.insert(QStringLiteral("kind"), kind);
             payload.insert(QStringLiteral("inserted"), inserted);
             payload.insert(QStringLiteral("updated"), updated);
-            return okDual(payload);
+            return ov::ok(payload);
         }
 
         const QVector<QStringList> fields = {
@@ -1859,7 +1859,7 @@ void registerCheckinRoutes(Router &router, ApiContext &context)
         payload.insert(QStringLiteral("updated"), updated);
         payload.insert(QStringLiteral("documentId"),
                        body.value(QStringLiteral("documentId")).toString());
-        return okDual(payload);
+        return ov::ok(payload);
     });
 
     router.add(QStringLiteral("GET"), QStringLiteral("/api/integrations/wps/export"),
@@ -1912,7 +1912,7 @@ void registerCheckinRoutes(Router &router, ApiContext &context)
         QJsonObject payload;
         payload.insert(QStringLiteral("generatedAt"), QDateTime::currentDateTime().toString(Qt::ISODate));
         payload.insert(QStringLiteral("sheets"), sheets);
-        return okDual(payload);
+        return ov::ok(payload);
     });
 
 }

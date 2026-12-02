@@ -62,9 +62,26 @@ function Invoke-Api([string]$path, [string]$method = 'GET', $body = $null, [stri
     return Invoke-WebRequest @params
 }
 
+function Expand-ApiEnvelope($obj) {
+    # 协议 v2：{ ok, data, error } 包络 → 平铺成可直接取字段的对象（兼容旧断言）
+    if ($null -eq $obj) { return $obj }
+    $names = $obj.PSObject.Properties.Name
+    if (($names -contains 'ok') -and ($names -contains 'data')) {
+        $merged = @{}
+        if ($obj.data -is [pscustomobject]) {
+            $obj.data.PSObject.Properties | ForEach-Object { $merged[$_.Name] = $_.Value }
+        } elseif ($null -ne $obj.data) {
+            $merged['data'] = $obj.data
+        }
+        $merged['ok'] = $obj.ok
+        return [pscustomobject]$merged
+    }
+    return $obj
+}
+
 function Invoke-ApiJson([string]$path, [string]$method = 'GET', $body = $null, [string]$token = '') {
     $resp = Invoke-Api $path $method $body $token
-    return ($resp.Content | ConvertFrom-Json)
+    return (Expand-ApiEnvelope ($resp.Content | ConvertFrom-Json))
 }
 
 function Get-StatusCode([string]$path, [string]$method = 'GET', $body = $null, [string]$token = '') {
@@ -164,7 +181,7 @@ try {
     $regUser = 'smoke_stu_' + (Get-Random -Maximum 99999)
 
     $regResp = Invoke-Api '/api/auth/register' 'POST' @{ username = $regUser; password = 'Student@2026'; studentNo = $regStudentNo }
-    $regBody = $regResp.Content | ConvertFrom-Json
+    $regBody = Expand-ApiEnvelope ($regResp.Content | ConvertFrom-Json)
     Check '学生注册成功' ($regBody.ok -and $regBody.user.role -eq 'student')
     Check '注册即登录' ($regBody.token.Length -eq 64)
     Check '注册写入会话 Cookie' ((($regResp.Headers['Set-Cookie'] -join ';') -match 'ov_session='))
@@ -177,7 +194,7 @@ try {
 
     $cookieSession = New-Object Microsoft.PowerShell.Commands.WebRequestSession
     $null = Invoke-WebRequest -Uri ($base + '/api/auth/login') -Method Post -ContentType 'application/json; charset=utf-8' -Body (@{ username = 'admin'; password = $AdminPassword } | ConvertTo-Json) -WebSession $cookieSession -UseBasicParsing
-    $meByCookie = Invoke-RestMethod -Uri ($base + '/api/auth/me') -WebSession $cookieSession
+    $meByCookie = Expand-ApiEnvelope (Invoke-RestMethod -Uri ($base + '/api/auth/me') -WebSession $cookieSession)
     Check '仅凭 Cookie 保持登录' ($meByCookie.user.username -eq 'admin')
 
     $whoAmI = Invoke-ApiJson '/api/auth/me' 'GET' $null $adminToken

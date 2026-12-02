@@ -57,7 +57,7 @@ void registerAdminOpsRoutes(Router &router, ApiContext &context)
         payload.insert(QStringLiteral("service"), service);
         payload.insert(QStringLiteral("settings"), context.repository->allSettings());
         payload.insert(QStringLiteral("me"), api::toJson(*caller.user));
-        return okDual(payload);
+        return ov::ok(payload);
     });
 
     // ---------------- 运行日志 ----------------
@@ -99,7 +99,7 @@ void registerAdminOpsRoutes(Router &router, ApiContext &context)
         payload.insert(QStringLiteral("logFile"), hub.currentFilePath());
         payload.insert(QStringLiteral("logDir"), hub.logDirectory());
         payload.insert(QStringLiteral("capacity"), hub.capacity());
-        return okDual(payload);
+        return ov::ok(payload);
     });
 
     // ---------------- 操作审计 ----------------
@@ -128,7 +128,7 @@ void registerAdminOpsRoutes(Router &router, ApiContext &context)
         QJsonObject payload;
         payload.insert(QStringLiteral("entries"), array);
         payload.insert(QStringLiteral("total"), total);
-        return okDual(payload);
+        return ov::ok(payload);
     });
 
     // ---------------- 数据库可视化 ----------------
@@ -160,7 +160,7 @@ void registerAdminOpsRoutes(Router &router, ApiContext &context)
         QJsonObject payload;
         payload.insert(QStringLiteral("tables"), tables);
         payload.insert(QStringLiteral("dbPath"), ServerRuntime::instance().dbPath());
-        return okDual(payload);
+        return ov::ok(payload);
     });
 
     router.add(QStringLiteral("GET"), QStringLiteral("/api/admin/db/tables/:name"),
@@ -196,7 +196,7 @@ void registerAdminOpsRoutes(Router &router, ApiContext &context)
         payload.insert(QStringLiteral("total"), QJsonValue(static_cast<double>(total)));
         payload.insert(QStringLiteral("limit"), limit);
         payload.insert(QStringLiteral("offset"), offset);
-        return okDual(payload);
+        return ov::ok(payload);
     });
 
     router.add(QStringLiteral("POST"), QStringLiteral("/api/admin/db/query"),
@@ -222,7 +222,7 @@ void registerAdminOpsRoutes(Router &router, ApiContext &context)
 
         QJsonObject payload;
         payload.insert(QStringLiteral("result"), result);
-        return okDual(payload);
+        return ov::ok(payload);
     });
 
     // ---------------- 系统设置 ----------------
@@ -234,7 +234,7 @@ void registerAdminOpsRoutes(Router &router, ApiContext &context)
             return error;
         QJsonObject payload;
         payload.insert(QStringLiteral("settings"), context.repository->allSettings());
-        return okDual(payload);
+        return ov::ok(payload);
     });
 
     router.add(QStringLiteral("PUT"), QStringLiteral("/api/admin/settings"),
@@ -263,7 +263,7 @@ void registerAdminOpsRoutes(Router &router, ApiContext &context)
         QJsonObject payload;
         payload.insert(QStringLiteral("settings"), context.repository->allSettings());
         payload.insert(QStringLiteral("updated"), updated);
-        return okDual(payload);
+        return ov::ok(payload);
     });
 
     // ---------------- 批量导入 ----------------
@@ -298,7 +298,7 @@ void registerAdminOpsRoutes(Router &router, ApiContext &context)
         payload.insert(QStringLiteral("inserted"), inserted);
         payload.insert(QStringLiteral("updated"), updated);
         payload.insert(QStringLiteral("total"), rows.size());
-        return okDual(payload);
+        return ov::ok(payload);
     });
 
     router.add(QStringLiteral("POST"), QStringLiteral("/api/admin/import/sessions"),
@@ -339,7 +339,7 @@ void registerAdminOpsRoutes(Router &router, ApiContext &context)
         payload.insert(QStringLiteral("inserted"), inserted);
         payload.insert(QStringLiteral("updated"), updated);
         payload.insert(QStringLiteral("total"), rows.size());
-        return okDual(payload);
+        return ov::ok(payload);
     });
 
     // ---------------- 后台导出 ----------------
@@ -463,7 +463,7 @@ void registerAdminOpsRoutes(Router &router, ApiContext &context)
         payload.insert(QStringLiteral("file"), info.fileName());
         payload.insert(QStringLiteral("path"), info.absoluteFilePath());
         payload.insert(QStringLiteral("size"), QJsonValue(static_cast<double>(info.size())));
-        return okDual(payload);
+        return ov::ok(payload);
     });
 
     router.add(QStringLiteral("POST"), QStringLiteral("/api/admin/maintenance/purge-tokens"),
@@ -479,7 +479,7 @@ void registerAdminOpsRoutes(Router &router, ApiContext &context)
 
         QJsonObject payload;
         payload.insert(QStringLiteral("removed"), removed);
-        return okDual(payload);
+        return ov::ok(payload);
     });
 
     // ---------------- 集成出箱（WPS / 微信回执的待发队列） ----------------
@@ -516,7 +516,7 @@ void registerAdminOpsRoutes(Router &router, ApiContext &context)
         QJsonObject payload;
         payload.insert(QStringLiteral("entries"), array);
         payload.insert(QStringLiteral("total"), array.size());
-        return okDual(payload);
+        return ov::ok(payload);
     });
 }
 
