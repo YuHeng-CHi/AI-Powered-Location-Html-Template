@@ -304,10 +304,39 @@
   }
 
   function bindGuestEntry() {
-    const btn = byId("btnGuestEnter");
-    if (!btn) return;
-    btn.addEventListener("click", () => {
-      window.location.href = "index.html";
+    const btn = byId("btnAccessEnter");
+    const input = byId("accessCode");
+    const hint = byId("accessHint");
+    if (!btn || !input) return;
+    const submit = async () => {
+      const code = input.value.trim();
+      if (hint) hint.style.display = "none";
+      try {
+        const resp = await fetch("/api/auth/access", {
+          method: "POST",
+          headers: { "Content-Type": "application/json; charset=utf-8" },
+          credentials: "same-origin",
+          body: JSON.stringify({ code: code })
+        });
+        const data = await resp.json().catch(() => ({}));
+        if (!resp.ok) {
+          if (hint) {
+            hint.textContent = data.message || "口令不正确";
+            hint.style.display = "block";
+          }
+          return;
+        }
+        window.location.href = "index.html";
+      } catch (err) {
+        if (hint) {
+          hint.textContent = "网络异常，请稍后重试";
+          hint.style.display = "block";
+        }
+      }
+    };
+    btn.addEventListener("click", submit);
+    input.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") submit();
     });
   }
 

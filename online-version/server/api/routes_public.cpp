@@ -1,3 +1,4 @@
+#include <QCryptographicHash>
 #include "routes.h"
 
 #include "api_common.h"
@@ -143,6 +144,57 @@ void registerPublicRoutes(Router &router, ApiContext &ctx)
         payload.insert(QStringLiteral("uptimeSeconds"),
                        QJsonValue(static_cast<double>(ServerRuntime::instance().uptimeSeconds())));
         return HttpResponse::json(200, payload);
+    });
+
+    // ---------------- 访问口令（公开） ----------------
+    // 报告页对访客开放，但可以用口令保护；口令支持中文，存 setting site.accessCode
+    const auto accessCodeOf = [](const ApiContext &ctx) {
+        return ctx.repository->setting(QStringLiteral("site.accessCode")).trimmed();
+    };
+    const auto cookieValue = [](const HttpRequest &request, const QString &name) -> QString {
+        const QString raw = request.header(QStringLiteral("cookie"));
+        for (const QString &part : raw.split(QLatin1Char(';'))) {
+            const QString item = part.trimmed();
+            const int eq = item.indexOf(QLatin1Char('='));
+            if (eq <= 0)
+                continue;
+            if (item.left(eq).trimmed().compare(name, Qt::CaseInsensitive) == 0)
+                return item.mid(eq + 1).trimmed();
+        }
+        return {};
+    };
+    const auto accessGranted = [accessCodeOf, cookieValue](const ApiContext &ctx,
+                                                           const HttpRequest &request) {
+        const QString code = accessCodeOf(ctx);
+        if (code.isEmpty())
+            return true;
+        const QString expected = QString::fromLatin1(QCryptographicHash::hash(code.toUtf8(), QCryptographicHash::Sha256).toHex());
+        return cookieValue(request, QStringLiteral("ov_access")) == expected;
+    };
+
+    router.add(QStringLiteral("POST"), QStringLiteral("/api/auth/access"),
+               [ctx, accessCodeOf](const HttpRequest &request) -> HttpResponse {
+        QJsonObject body;
+        HttpResponse parseError;
+        if (!parseJsonObject(request, &body, &parseError))
+            return parseError;
+        const QString code = accessCodeOf(ctx);
+        if (code.isEmpty()) {
+            return jsonOk({{QStringLiteral("ok"), true},
+                           {QStringLiteral("required"), false}});
+        }
+        const QString provided = body.value(QStringLiteral("code")).toString().trimmed();
+        if (provided != code) {
+            return HttpResponse::error(403, QStringLiteral("access_denied"),
+                                       QStringLiteral("口令不正确"));
+        }
+        const QString token = QString::fromLatin1(QCryptographicHash::hash(code.toUtf8(), QCryptographicHash::Sha256).toHex());
+        HttpResponse response = jsonOk({{QStringLiteral("ok"), true},
+                                        {QStringLiteral("required"), true}});
+        response.addHeader(QStringLiteral("Set-Cookie"),
+                           QStringLiteral("ov_access=%1; Path=/; Max-Age=2592000; SameSite=Lax")
+                               .arg(token));
+        return response;
     });
 
     // ---------------- 登录（公开） ----------------
@@ -401,9 +453,12 @@ void registerPublicRoutes(Router &router, ApiContext &ctx)
 
     // ---------------- 报告主数据 ----------------
     router.add(QStringLiteral("GET"), QStringLiteral("/api/report"),
-               [ctx](const HttpRequest &request) -> HttpResponse {
-        // 报告页对普通访客开放（只读，不含个人信息以外内容）
-        Q_UNUSED(request);
+               [ctx, accessGranted](const HttpRequest &request) -> HttpResponse {
+        // 报告页对普通访客开放；设置了访问口令时先校验 cookie
+        if (!accessGranted(ctx, request)) {
+            return HttpResponse::error(403, QStringLiteral("access_required"),
+                                       QStringLiteral("需要访问口令"));
+        }
 
         QJsonObject payload;
         QString buildError;
