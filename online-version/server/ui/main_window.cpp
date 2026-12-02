@@ -233,6 +233,8 @@ void MainWindow::buildUi(const AppSettings &settings)
     m_recordsTabs->addTab(m_attendancePage, QStringLiteral("考勤录入"));
     m_tabs->addTab(m_recordsTabs, QStringLiteral("签到记录"));
 
+    m_tabs->addTab(buildWpsPage(), QStringLiteral("WPS 表单"));
+
     m_studentsPage = new StudentsPage(m_tabs);
     m_tabs->addTab(m_studentsPage, QStringLiteral("学生"));
 
@@ -360,6 +362,89 @@ QWidget *MainWindow::buildOverviewPage()
     return page;
 }
 
+QWidget *MainWindow::buildWpsPage()
+{
+    auto *page = new QWidget(this);
+    auto *layout = new QVBoxLayout(page);
+    layout->setContentsMargins(14, 14, 14, 14);
+    layout->setSpacing(12);
+
+    // ---- 顶部：公网隧道状态 ----
+    auto *tunnelBox = new QGroupBox(QStringLiteral("公网推送通道"), page);
+    auto *tunnelLayout = new QHBoxLayout(tunnelBox);
+    tunnelLayout->setSpacing(10);
+
+    m_wpsTunnelLabel = new QLabel(QStringLiteral("● 未启动"), tunnelBox);
+    m_wpsTunnelLabel->setStyleSheet(QStringLiteral("font-weight:600"));
+    m_wpsTunnelLabel->setFixedWidth(220);
+    tunnelLayout->addWidget(m_wpsTunnelLabel);
+
+    m_wpsUrl = new QLineEdit(tunnelBox);
+    m_wpsUrl->setReadOnly(true);
+    m_wpsUrl->setPlaceholderText(QStringLiteral("启动后这里显示公网地址"));
+    tunnelLayout->addWidget(m_wpsUrl, 1);
+
+    m_wpsStart = new QPushButton(QStringLiteral("启动通道"), tunnelBox);
+    m_wpsStart->setObjectName(QStringLiteral("primary"));
+    m_wpsStop = new QPushButton(QStringLiteral("停止"), tunnelBox);
+    m_wpsStop->setEnabled(false);
+    tunnelLayout->addWidget(m_wpsStart);
+    tunnelLayout->addWidget(m_wpsStop);
+    layout->addWidget(tunnelBox);
+
+    // ---- 表单列表 ----
+    auto *formBox = new QGroupBox(QStringLiteral("已绑定表单（每张表单一个独立令牌）"), page);
+    auto *formLayout = new QVBoxLayout(formBox);
+    formLayout->setSpacing(8);
+
+    m_wpsTable = new QTableWidget(0, 4, formBox);
+    m_wpsTable->setHorizontalHeaderLabels(
+        {QStringLiteral("状态"), QStringLiteral("名称"), QStringLiteral("待归档"),
+         QStringLiteral("定向场次")});
+    m_wpsTable->verticalHeader()->setVisible(false);
+    m_wpsTable->setSelectionBehavior(QAbstractItemView::SelectRows);
+    m_wpsTable->setSelectionMode(QAbstractItemView::SingleSelection);
+    m_wpsTable->setEditTriggers(QAbstractItemView::DoubleClicked
+                                | QAbstractItemView::EditKeyPressed);
+    m_wpsTable->horizontalHeader()->setStretchLastSection(true);
+    m_wpsTable->setColumnWidth(0, 56);
+    m_wpsTable->setColumnWidth(1, 240);
+    m_wpsTable->setColumnWidth(2, 80);
+    m_wpsTable->setColumnWidth(3, 260);
+    formLayout->addWidget(m_wpsTable);
+
+    auto *buttons = new QHBoxLayout;
+    auto *addBtn = new QPushButton(QStringLiteral("+ 新建表单"), formBox);
+    addBtn->setObjectName(QStringLiteral("primary"));
+    auto *saveBtn = new QPushButton(QStringLiteral("保存修改"), formBox);
+    auto *clearBtn = new QPushButton(QStringLiteral("解除定向"), formBox);
+    auto *copyBtn = new QPushButton(QStringLiteral("复制推送地址"), formBox);
+    auto *deleteBtn = new QPushButton(QStringLiteral("删除表单"), formBox);
+    buttons->addWidget(addBtn);
+    buttons->addWidget(saveBtn);
+    buttons->addWidget(clearBtn);
+    buttons->addWidget(copyBtn);
+    buttons->addWidget(deleteBtn);
+    buttons->addStretch(1);
+    formLayout->addLayout(buttons);
+
+    m_wpsInfo = new QLabel(
+        QStringLiteral("🟢 Free = 不自动归档，需要手动归档  ·  🟡 已定向 = 空闲 30 分钟后自动归档到该场次"),
+        formBox);
+    m_wpsInfo->setObjectName(QStringLiteral("hint"));
+    m_wpsInfo->setWordWrap(true);
+    formLayout->addWidget(m_wpsInfo);
+    layout->addWidget(formBox, 1);
+
+    connect(addBtn, &QPushButton::clicked, this, &MainWindow::onAddWpsForm);
+    connect(saveBtn, &QPushButton::clicked, this, &MainWindow::onSaveWpsForm);
+    connect(clearBtn, &QPushButton::clicked, this, &MainWindow::onClearWpsTarget);
+    connect(copyBtn, &QPushButton::clicked, this, &MainWindow::onCopyWpsPath);
+    connect(deleteBtn, &QPushButton::clicked, this, &MainWindow::onDeleteWpsForm);
+
+    return page;
+}
+
 QWidget *MainWindow::buildSettingsPage()
 {
     auto *page = new QWidget(this);
@@ -433,78 +518,6 @@ QWidget *MainWindow::buildSettingsPage()
     maintLayout->addWidget(modeHint);
 
 
-    // ---- WPS 表单推送：一键起 cpolar 隧道 ----
-    auto *wpsBox = new QGroupBox(QStringLiteral("WPS 表单推送（一键启动公网隧道）"), maintBox);
-    auto *wpsLayout = new QVBoxLayout(wpsBox);
-    wpsLayout->setSpacing(8);
-
-    m_wpsStatus = new QLabel(QStringLiteral("未启动"), wpsBox);
-    m_wpsStatus->setObjectName(QStringLiteral("hint"));
-    wpsLayout->addWidget(m_wpsStatus);
-
-    m_wpsUrl = new QLineEdit(wpsBox);
-    m_wpsUrl->setReadOnly(true);
-    m_wpsUrl->setPlaceholderText(QStringLiteral("点「一键启动」后这里显示要粘到 WPS 表单里的地址"));
-    wpsLayout->addWidget(m_wpsUrl);
-
-    auto *wpsButtons = new QHBoxLayout;
-    m_wpsStart = new QPushButton(QStringLiteral("一键启动公网推送"), wpsBox);
-    m_wpsStart->setObjectName(QStringLiteral("primary"));
-    m_wpsStop = new QPushButton(QStringLiteral("停止隧道"), wpsBox);
-    m_wpsStop->setEnabled(false);
-    auto *wpsCopy = new QPushButton(QStringLiteral("复制地址"), wpsBox);
-    wpsCopy->setEnabled(false);
-    wpsButtons->addWidget(m_wpsStart);
-    wpsButtons->addWidget(m_wpsStop);
-    wpsButtons->addWidget(wpsCopy);
-    wpsButtons->addStretch(1);
-    wpsLayout->addLayout(wpsButtons);
-
-    m_wpsTable = new QTableWidget(0, 4, wpsBox);
-    m_wpsTable->setHorizontalHeaderLabels(
-        {QStringLiteral("状态"), QStringLiteral("名称"), QStringLiteral("定向场次"),
-         QStringLiteral("待归档")});
-    m_wpsTable->verticalHeader()->setVisible(false);
-    m_wpsTable->setSelectionBehavior(QAbstractItemView::SelectRows);
-    m_wpsTable->setSelectionMode(QAbstractItemView::SingleSelection);
-    m_wpsTable->setEditTriggers(QAbstractItemView::DoubleClicked
-                                | QAbstractItemView::EditKeyPressed);
-    m_wpsTable->horizontalHeader()->setStretchLastSection(true);
-    m_wpsTable->setColumnWidth(0, 56);
-    m_wpsTable->setColumnWidth(1, 220);
-    m_wpsTable->setColumnWidth(2, 220);
-    m_wpsTable->setMinimumHeight(150);
-    wpsLayout->addWidget(m_wpsTable);
-
-    auto *wpsFormButtons = new QHBoxLayout;
-    auto *wpsAdd = new QPushButton(QStringLiteral("+ 绑定新表单"), wpsBox);
-    wpsAdd->setObjectName(QStringLiteral("primary"));
-    auto *wpsSave = new QPushButton(QStringLiteral("保存修改"), wpsBox);
-    auto *wpsClear = new QPushButton(QStringLiteral("解除定向"), wpsBox);
-    auto *wpsCopyPath = new QPushButton(QStringLiteral("复制地址"), wpsBox);
-    auto *wpsDelete = new QPushButton(QStringLiteral("删除"), wpsBox);
-    wpsFormButtons->addWidget(wpsAdd);
-    wpsFormButtons->addWidget(wpsSave);
-    wpsFormButtons->addWidget(wpsClear);
-    wpsFormButtons->addWidget(wpsCopyPath);
-    wpsFormButtons->addWidget(wpsDelete);
-    wpsFormButtons->addStretch(1);
-    wpsLayout->addLayout(wpsFormButtons);
-
-    m_wpsInfo = new QLabel(QStringLiteral("状态读取中…"), wpsBox);
-    m_wpsInfo->setObjectName(QStringLiteral("hint"));
-    m_wpsInfo->setWordWrap(true);
-    wpsLayout->addWidget(m_wpsInfo);
-
-    auto *wpsHint = new QLabel(
-        QStringLiteral("说明：点一下会自动拉起 cpolar 隧道（指向本机 80 端口），拿到公网地址并拼好回调地址；"
-                       "把地址粘到 WPS 表单 → 设置 → 数据推送即可。cpolar 重启后地址会变，重新点一次再改 WPS。"),
-        wpsBox);
-    wpsHint->setObjectName(QStringLiteral("hint"));
-    wpsHint->setWordWrap(true);
-    wpsLayout->addWidget(wpsHint);
-    maintLayout->addWidget(wpsBox);
-
     auto *meta = new QLabel(QStringLiteral("数据库：%1\n静态目录：%2\n日志目录：%3")
                                 .arg(m_paths.dbPath, m_paths.webRoot, m_paths.logDir),
                             maintBox);
@@ -515,14 +528,6 @@ QWidget *MainWindow::buildSettingsPage()
     maintLayout->addStretch(1);
     layout->addWidget(maintBox, 1);
 
-    connect(wpsSave, &QPushButton::clicked, this, &MainWindow::onSaveWpsForm);
-    connect(wpsAdd, &QPushButton::clicked, this, &MainWindow::onAddWpsForm);
-    connect(wpsClear, &QPushButton::clicked, this, &MainWindow::onClearWpsTarget);
-    connect(wpsCopyPath, &QPushButton::clicked, this, &MainWindow::onCopyWpsPath);
-    connect(wpsDelete, &QPushButton::clicked, this, &MainWindow::onDeleteWpsForm);
-    connect(m_wpsStart, &QPushButton::clicked, this, &MainWindow::onStartWpsTunnel);
-    connect(m_wpsStop, &QPushButton::clicked, this, &MainWindow::onStopWpsTunnel);
-    connect(wpsCopy, &QPushButton::clicked, this, &MainWindow::onCopyWpsUrl);
 
     connect(saveBtn, &QPushButton::clicked, this, &MainWindow::onSaveSettings);
     connect(backupBtn, &QPushButton::clicked, this, &MainWindow::onBackup);
@@ -605,20 +610,17 @@ QString MainWindow::serviceUrl() const
 }
 
 
-void MainWindow::onStartWpsTunnel()
+void MainWindow::startTunnel(bool forNewForm)
 {
-    if (m_tunnel && m_tunnel->state() != QProcess::NotRunning) {
-        notify(this, QStringLiteral("隧道已在运行"), m_wpsUrl->text());
+    if (m_wpsPendingCreate || (m_tunnel && m_tunnel->state() != QProcess::NotRunning)) {
+        notify(this, QStringLiteral("通道正在启动"),
+               QStringLiteral("等状态变成「● 已就绪」，URL 会自动填好"));
         return;
     }
-
     Repository *repository = m_controller->repository();
-    if (!repository) {
-        notify(this, QStringLiteral("数据库未打开"), QStringLiteral("请先等控制台加载完数据库"));
+    if (!repository)
         return;
-    }
 
-    // 令牌：没有就生成一个存进设置
     m_wpsToken = repository->setting(QStringLiteral("wps.webhookToken"));
     if (m_wpsToken.isEmpty()) {
         QByteArray raw(24, 0);
@@ -626,24 +628,19 @@ void MainWindow::onStartWpsTunnel()
             raw[i] = static_cast<char>(QRandomGenerator::system()->bounded(256));
         m_wpsToken = QString::fromLatin1(raw.toHex());
         QString saveError;
-        if (!repository->setSetting(QStringLiteral("wps.webhookToken"), m_wpsToken, &saveError)) {
-            notify(this, QStringLiteral("保存令牌失败"), saveError);
-            return;
-        }
+        repository->setSetting(QStringLiteral("wps.webhookToken"), m_wpsToken, &saveError);
     }
 
-    // cpolar 可执行文件：优先固定路径，其次 PATH
     QString cpolar = QStringLiteral("D:/AAA_Software/Cpolar/cpolar.exe");
     if (!QFileInfo::exists(cpolar)) {
         cpolar = QStandardPaths::findExecutable(QStringLiteral("cpolar"));
         if (cpolar.isEmpty()) {
             notify(this, QStringLiteral("找不到 cpolar"),
-                   QStringLiteral("请把 cpolar.exe 放到 D:\\AAA_Software\\Cpolar\\，或装进 PATH。"));
+                   QStringLiteral("请把 cpolar.exe 放到 D:\\AAA_Software\\Cpolar\\ 或加入 PATH"));
             return;
         }
     }
 
-    // 隧道指向 80（审核站）；没有监听就退回控制台自己的服务端口
     int targetPort = 80;
     if (!m_controller->serviceRunning()) {
         QTcpSocket probe;
@@ -654,42 +651,79 @@ void MainWindow::onStartWpsTunnel()
         targetPort = m_controller->servicePort();
     }
 
+    m_wpsPendingCreate = forNewForm;
     m_tunnel = new QProcess(this);
     m_tunnel->setProcessChannelMode(QProcess::MergedChannels);
-    connect(m_tunnel, &QProcess::readyRead, this, [this]() {
+    connect(m_tunnel, &QProcess::readyRead, this, [this, repository]() {
         const QString text = QString::fromUtf8(m_tunnel->readAll());
         const QRegularExpression re(
             QStringLiteral("https://[a-z0-9-]+(?:\\.r\\d+)?\\.(?:vip\\.)?cpolar\\.(?:top|cn|io|com)"));
         const QRegularExpressionMatch match = re.match(text);
         if (!match.hasMatch())
             return;
-        const QString base = match.captured(0);
-        // 令牌放路径：WPS 的地址输入框容易把 ?token=… 截掉
-        m_wpsBase = base;
-        const QString url = base + QStringLiteral("/api/integrations/wps/webhook/") + m_wpsToken;
-        m_wpsUrl->setText(url);
-        m_wpsStatus->setText(QStringLiteral("运行中：%1").arg(base));
-        m_wpsStop->setEnabled(true);
-        m_wpsStart->setEnabled(false);
-        QGuiApplication::clipboard()->setText(url);
-        notify(this, QStringLiteral("隧道已就绪（地址已复制）"),
-               QStringLiteral("把下面这段粘到 WPS 表单 → 设置 → 数据推送：\n\n%1").arg(url));
-    });
-    connect(m_tunnel, &QProcess::errorOccurred, this, [this](QProcess::ProcessError) {
-        m_wpsStatus->setText(QStringLiteral("启动失败：%1").arg(m_tunnel->errorString()));
-        m_wpsStart->setEnabled(true);
-        m_wpsStop->setEnabled(false);
+        m_wpsBase = match.captured(0);
+        if (m_wpsTunnelLabel) {
+            m_wpsTunnelLabel->setText(QStringLiteral("● 已就绪"));
+            m_wpsTunnelLabel->setStyleSheet(QStringLiteral("color:#1f7a6e;font-weight:600"));
+        }
+        if (m_wpsUrl)
+            m_wpsUrl->setText(m_wpsBase);
+        if (m_wpsStop)
+            m_wpsStop->setEnabled(true);
+        if (m_wpsStart)
+            m_wpsStart->setEnabled(false);
+        QString saveError;
+        repository->setSetting(QStringLiteral("wps.publicBase"), m_wpsBase, &saveError);
+        if (m_wpsPendingCreate) {
+            m_wpsPendingCreate = false;
+            onAddWpsForm();
+        }
     });
     connect(m_tunnel, QOverload<int, QProcess::ExitStatus>::of(&QProcess::finished), this,
             [this](int, QProcess::ExitStatus) {
-        m_wpsStatus->setText(QStringLiteral("已停止"));
-        m_wpsStart->setEnabled(true);
-        m_wpsStop->setEnabled(false);
+        if (m_wpsTunnelLabel) {
+            m_wpsTunnelLabel->setText(QStringLiteral("● 未启动"));
+            m_wpsTunnelLabel->setStyleSheet(QString());
+        }
+        m_wpsBase.clear();
+        m_wpsPendingCreate = false;
+        if (m_wpsStart)
+            m_wpsStart->setEnabled(true);
+        if (m_wpsStop)
+            m_wpsStop->setEnabled(false);
     });
 
-    m_tunnel->start(cpolar, {QStringLiteral("http"), QString::number(targetPort), QStringLiteral("-log=stdout")});
-    m_wpsStatus->setText(QStringLiteral("正在启动 cpolar…"));
-    m_wpsStart->setEnabled(false);
+    if (m_wpsTunnelLabel) {
+        m_wpsTunnelLabel->setText(QStringLiteral("● 启动中…"));
+        m_wpsTunnelLabel->setStyleSheet(QStringLiteral("color:#8a5a12;font-weight:600"));
+    }
+    if (m_wpsStart)
+        m_wpsStart->setEnabled(false);
+    m_tunnel->start(cpolar, {QStringLiteral("http"), QString::number(targetPort),
+                             QStringLiteral("-log=stdout")});
+}
+
+void MainWindow::onStopWpsTunnel()
+{
+    if (!m_tunnel || m_tunnel->state() == QProcess::NotRunning)
+        return;
+    m_tunnel->kill();
+    m_tunnel->waitForFinished(3000);
+    m_wpsBase.clear();
+    if (m_wpsTunnelLabel) {
+        m_wpsTunnelLabel->setText(QStringLiteral("● 未启动"));
+        m_wpsTunnelLabel->setStyleSheet(QString());
+    }
+    if (m_wpsStart)
+        m_wpsStart->setEnabled(true);
+    if (m_wpsStop)
+        m_wpsStop->setEnabled(false);
+}
+
+void MainWindow::onCopyWpsUrl()
+{
+    if (m_wpsUrl)
+        QGuiApplication::clipboard()->setText(m_wpsUrl->text().trimmed());
 }
 
 qint64 MainWindow::selectedWpsFormId() const
@@ -730,6 +764,12 @@ void MainWindow::refreshWpsForms()
         nameItem->setData(Qt::UserRole, QVariant(qlonglong(form.id)));
         m_wpsTable->setItem(i, 1, nameItem);
 
+        const int pending = repository->countStagingPending(form.id, &error);
+        auto *pendingItem = new QTableWidgetItem(QString::number(pending));
+        pendingItem->setFlags(pendingItem->flags() & ~Qt::ItemIsEditable);
+        pendingItem->setTextAlignment(Qt::AlignCenter);
+        m_wpsTable->setItem(i, 2, pendingItem);
+
         auto *targetBox = new QComboBox(m_wpsTable);
         targetBox->addItem(QStringLiteral("Free（不自动归档）"), QVariant(qlonglong(0)));
         for (const SessionRow &session : sessions)
@@ -737,18 +777,22 @@ void MainWindow::refreshWpsForms()
                                QVariant(qlonglong(session.id)));
         const int index = targetBox->findData(QVariant(qlonglong(form.targetSessionId)));
         targetBox->setCurrentIndex(index >= 0 ? index : 0);
-        m_wpsTable->setCellWidget(i, 2, targetBox);
-
-        const int pending = repository->countStagingPending(form.id, &error);
-        auto *pendingItem = new QTableWidgetItem(QString::number(pending));
-        pendingItem->setFlags(pendingItem->flags() & ~Qt::ItemIsEditable);
-        m_wpsTable->setItem(i, 3, pendingItem);
+        m_wpsTable->setCellWidget(i, 3, targetBox);
 
         if (form.id == keep)
             m_wpsTable->selectRow(i);
     }
     m_wpsTable->resizeRowsToContents();
 
+    if (m_wpsTunnelLabel) {
+        const bool ready = !m_wpsBase.isEmpty();
+        m_wpsTunnelLabel->setText(ready ? QStringLiteral("● 已就绪")
+                                        : QStringLiteral("● 未启动"));
+        m_wpsTunnelLabel->setStyleSheet(ready ? QStringLiteral("color:#1f7a6e;font-weight:600")
+                                              : QString());
+    }
+    if (m_wpsUrl && !m_wpsBase.isEmpty())
+        m_wpsUrl->setText(m_wpsBase);
     m_wpsInfo->setText(
         forms.isEmpty()
             ? QStringLiteral("还没有绑定表单，点「+ 绑定新表单」")
@@ -761,10 +805,18 @@ void MainWindow::onAddWpsForm()
     Repository *repository = m_controller->repository();
     if (!repository)
         return;
+
+    // 通道没就绪就先拉起来，就绪后自动继续建表单：一个动作完成两件事
+    if (m_wpsBase.isEmpty()) {
+        startTunnel(true);
+        return;
+    }
+
     bool ok = false;
-    const QString name = QInputDialog::getText(this, QStringLiteral("绑定新表单"),
-                                               QStringLiteral("表单名称"),
-                                               QLineEdit::Normal, QString(), &ok);
+    const QString name = QInputDialog::getText(this, QStringLiteral("新建表单"),
+                                               QStringLiteral("表单名称（例如 0784班打卡）"),
+                                               QLineEdit::Normal,
+                                               QStringLiteral("WPS 签到表单"), &ok);
     if (!ok || name.trimmed().isEmpty())
         return;
 
@@ -779,15 +831,14 @@ void MainWindow::onAddWpsForm()
         notify(this, QStringLiteral("新建失败"), error);
         return;
     }
-    refreshWpsForms();
+    repository->setSetting(QStringLiteral("wps.publicBase"), m_wpsBase, &error);
+
     const QString path = QStringLiteral("/api/integrations/wps/webhook/") + token;
-    const QString full = m_wpsBase.isEmpty() ? path : m_wpsBase + path;
+    const QString full = m_wpsBase + path;
     QGuiApplication::clipboard()->setText(full);
-    notify(this, QStringLiteral("表单已创建（地址已复制）"),
-           m_wpsBase.isEmpty()
-               ? QStringLiteral("隧道未启动，只复制了路径。先点「一键启动公网推送」，再复制一次：\n\n%1")
-                     .arg(path)
-               : QStringLiteral("把下面的完整地址填到 WPS 表单 → 设置 → 数据推送：\n\n%1").arg(full));
+    refreshWpsForms();
+    notify(this, QStringLiteral("表单已就绪，推送地址已复制"),
+           QStringLiteral("粘到 WPS 表单 → 设置 → 数据推送：\n\n%1").arg(full));
 }
 
 void MainWindow::onSaveWpsForm()
@@ -800,7 +851,7 @@ void MainWindow::onSaveWpsForm()
     }
     const int row = m_wpsTable->currentRow();
     const QString name = m_wpsTable->item(row, 1)->text().trimmed();
-    auto *box = qobject_cast<QComboBox *>(m_wpsTable->cellWidget(row, 2));
+    auto *box = qobject_cast<QComboBox *>(m_wpsTable->cellWidget(row, 3));
     const qint64 target = box ? box->currentData().toLongLong() : 0;
 
     QString error;
@@ -875,27 +926,7 @@ void MainWindow::onDeleteWpsForm()
     statusBar()->showMessage(QStringLiteral("已删除，令牌失效"), 2500);
 }
 
-void MainWindow::onStopWpsTunnel()
-{
-    if (!m_tunnel || m_tunnel->state() == QProcess::NotRunning)
-        return;
-    m_tunnel->kill();
-    m_tunnel->waitForFinished(3000);
-    m_wpsStatus->setText(QStringLiteral("已停止"));
-    m_wpsStart->setEnabled(true);
-    m_wpsStop->setEnabled(false);
-}
 
-void MainWindow::onCopyWpsUrl()
-{
-    const QString url = m_wpsUrl->text().trimmed();
-    if (url.isEmpty()) {
-        notify(this, QStringLiteral("还没有地址"), QStringLiteral("请先点「一键启动」"));
-        return;
-    }
-    QGuiApplication::clipboard()->setText(url);
-    notify(this, QStringLiteral("已复制"), url);
-}
 
 QString MainWindow::currentProfile() const
 {

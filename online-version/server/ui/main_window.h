@@ -44,7 +44,6 @@ private slots:
     void onSaveSettings();
     void onRefreshOverview();
     /// WPS 推送：一键起 cpolar 隧道并生成回调地址
-    void onStartWpsTunnel();
     void onStopWpsTunnel();
     void onCopyWpsUrl();
     void refreshWpsForms();
@@ -64,6 +63,7 @@ private:
     QString currentProfile() const;
     QWidget *buildOverviewPage();
     QWidget *buildSettingsPage();
+    QWidget *buildWpsPage();
     void wireController();
     void refreshAllPages();
     QString serviceUrl() const;
@@ -113,7 +113,10 @@ private:
     QPushButton *m_wpsStart = nullptr;
     QPushButton *m_wpsStop = nullptr;
     QString m_wpsToken;
-    QString m_wpsBase;  ///< 当前公网隧道域名，如 https://xxx.cpolar.cn
+    QString m_wpsBase;          ///< 当前公网隧道域名，如 https://xxx.cpolar.cn
+    bool m_wpsPendingCreate = false;  ///< 隧道就绪后要自动执行「新建表单」
+    QLabel *m_wpsTunnelLabel = nullptr;
+    void startTunnel(bool forNewForm);
     QTableWidget *m_wpsTable = nullptr;
     QLabel *m_wpsInfo = nullptr;
 

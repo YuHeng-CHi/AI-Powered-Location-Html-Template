@@ -28,6 +28,7 @@
             <span class="count" id="navSessions">—</span></button>
           <button type="button" data-view="students"><span class="ic">👥</span>学生
             <span class="count" id="navStudents">—</span></button>
+          <button type="button" data-view="wps"><span class="ic">📋</span>WPS 表单</button>
           <button type="button" data-group="system"><span class="ic">⚙️</span>系统
             <span class="count" id="navUsers">—</span></button>
     
@@ -164,26 +165,6 @@
         </div>
       </header>
 
-      <!-- WPS 表单：多表单管理（状态灯 / 定向 / 改名 / 删除） -->
-      <section class="panel" id="wpsPanel">
-        <div class="toolbar">
-          <strong class="grow">WPS 表单</strong>
-          <button type="button" class="btn btn-primary btn-sm" id="btnAddForm">+ 绑定新表单</button>
-        </div>
-        <div class="table-wrap" style="overflow-x:auto">
-          <table class="data-table">
-            <thead><tr>
-              <th style="width:44px">状态</th>
-              <th>名称</th>
-              <th>定向场次</th>
-              <th style="width:80px">待归档</th>
-              <th style="width:140px">最近推送</th>
-              <th style="width:220px">操作</th>
-            </tr></thead>
-            <tbody id="wpsFormRows"><tr><td colspan="6" class="muted">加载中…</td></tr></tbody>
-          </table>
-        </div>
-      </section>
       <!-- 待归档签到（WPS 推送先进暂存池） -->
       <section class="panel" id="stagingPanel">
         <div class="toolbar">
@@ -216,6 +197,38 @@
         </div>
         <div id="attMeta" class="muted" style="margin-bottom: 12px"></div>
         <div class="att-grid" id="attGrid"></div>
+      </section>
+    </section>
+
+    <!-- ---------- WPS 表单 ---------- -->
+    <section id="view-wps" class="hidden">
+      <header class="adm-head">
+        <div>
+          <h1>WPS 表单</h1>
+          <p>每张表单一个独立令牌；🟢 Free 不自动归档，🟡 已定向会在空闲 30 分钟后自动归档到该场次</p>
+        </div>
+      </header>
+      <!-- WPS 表单：多表单管理（状态灯 / 定向 / 改名 / 删除） -->
+      <section class="panel" id="wpsPanel">
+        <div class="toolbar">
+          <strong>WPS 表单</strong>
+          <input id="wpsPublicBase" placeholder="公网域名，例如 https://xxx.cpolar.cn" style="min-width:260px;flex:1" />
+          <button type="button" class="btn btn-ghost btn-sm" id="btnSaveBase">保存域名</button>
+          <button type="button" class="btn btn-primary btn-sm" id="btnAddForm">+ 新建表单</button>
+        </div>
+        <div class="table-wrap" style="overflow-x:auto">
+          <table class="data-table">
+            <thead><tr>
+              <th style="width:44px">状态</th>
+              <th>名称</th>
+              <th>定向场次</th>
+              <th style="width:80px">待归档</th>
+              <th style="width:140px">最近推送</th>
+              <th style="width:220px">操作</th>
+            </tr></thead>
+            <tbody id="wpsFormRows"><tr><td colspan="6" class="muted">加载中…</td></tr></tbody>
+          </table>
+        </div>
       </section>
     </section>
 
@@ -500,6 +513,6 @@
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
 <script src="src/js/api.js?v=2.2.1"></script>
-  <script src="src/js/admin.js?v=2.3.0"></script>
+  <script src="src/js/admin.js?v=2.4.0"></script>
 </body>
 </html>

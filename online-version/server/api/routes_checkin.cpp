@@ -993,6 +993,7 @@ void registerCheckinRoutes(Router &router, ApiContext &context)
         QString dbError;
         if (!context.repository->listWpsForms(&forms, &dbError))
             return internalError(dbError);
+        const QString publicBase = context.repository->setting(QStringLiteral("wps.publicBase"));
 
         QJsonArray items;
         for (const WpsFormRow &form : forms) {
@@ -1002,8 +1003,10 @@ void registerCheckinRoutes(Router &router, ApiContext &context)
             item.insert(QStringLiteral("id"), QJsonValue(copy.id));
             item.insert(QStringLiteral("name"), copy.name);
             item.insert(QStringLiteral("token"), copy.token);
-            item.insert(QStringLiteral("path"),
-                        QStringLiteral("/api/integrations/wps/webhook/") + copy.token);
+            const QString path = QStringLiteral("/api/integrations/wps/webhook/") + copy.token;
+            item.insert(QStringLiteral("path"), path);
+            item.insert(QStringLiteral("url"),
+                        publicBase.isEmpty() ? QString() : publicBase + path);
             item.insert(QStringLiteral("targetSessionId"), QJsonValue(copy.targetSessionId));
             // 绿灯 = Free（未定向）；黄灯 = 已重定向
             item.insert(QStringLiteral("state"),
@@ -1017,6 +1020,7 @@ void registerCheckinRoutes(Router &router, ApiContext &context)
         QJsonObject payload;
         payload.insert(QStringLiteral("items"), items);
         payload.insert(QStringLiteral("count"), items.size());
+        payload.insert(QStringLiteral("publicBase"), publicBase);
         return jsonOk(payload);
     });
 
@@ -1035,6 +1039,15 @@ void registerCheckinRoutes(Router &router, ApiContext &context)
             raw[i] = static_cast<char>(QRandomGenerator::system()->bounded(256));
         const QString token = QString::fromLatin1(raw.toHex());
         QString dbError;
+
+        // 前端可以顺手把公网域名带上来（网页端拿不到隧道状态，由用户手填）
+        if (body.contains(QStringLiteral("baseUrl"))) {
+            QString base = body.value(QStringLiteral("baseUrl")).toString().trimmed();
+            while (base.endsWith(QLatin1Char('/')))
+                base.chop(1);
+            if (!context.repository->setSetting(QStringLiteral("wps.publicBase"), base, &dbError))
+                return internalError(dbError);
+        }
         qint64 newId = 0;
         if (!context.repository->createWpsForm(
                 body.value(QStringLiteral("name")).toString().trimmed(), token, &newId, &dbError))
@@ -1042,12 +1055,33 @@ void registerCheckinRoutes(Router &router, ApiContext &context)
 
         recordAudit(context, request, caller, QStringLiteral("wps.form.create"),
                     QStringLiteral("新增 WPS 表单 #%1").arg(newId));
+        const QString publicBase = context.repository->setting(QStringLiteral("wps.publicBase"));
+        const QString path = QStringLiteral("/api/integrations/wps/webhook/") + token;
         QJsonObject payload;
         payload.insert(QStringLiteral("id"), QJsonValue(newId));
         payload.insert(QStringLiteral("token"), token);
-        payload.insert(QStringLiteral("path"),
-                       QStringLiteral("/api/integrations/wps/webhook/") + token);
+        payload.insert(QStringLiteral("path"), path);
+        payload.insert(QStringLiteral("url"), publicBase.isEmpty() ? QString() : publicBase + path);
+        payload.insert(QStringLiteral("publicBase"), publicBase);
         return jsonOk(payload);
+    });
+
+    router.add(QStringLiteral("POST"), QStringLiteral("/api/admin/wps/public-base"),
+               [context](const HttpRequest &request) -> HttpResponse {
+        const ApiCaller caller = resolveCaller(context, request);
+        HttpResponse error;
+        if (!requireAdmin(caller, &error))
+            return error;
+        QJsonObject body;
+        if (!parseJsonObject(request, &body, &error))
+            return error;
+        QString base = body.value(QStringLiteral("baseUrl")).toString().trimmed();
+        while (base.endsWith(QLatin1Char('/')))
+            base.chop(1);
+        QString dbError;
+        if (!context.repository->setSetting(QStringLiteral("wps.publicBase"), base, &dbError))
+            return internalError(dbError);
+        return jsonOk();
     });
 
     router.add(QStringLiteral("PATCH"), QStringLiteral("/api/admin/wps/forms/:id"),

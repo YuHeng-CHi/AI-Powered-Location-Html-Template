@@ -290,6 +290,7 @@
     overview: "总览",
     students: "学生名单",
     sessions: "考勤场次",
+    wps: "WPS 表单",
     attendance: "考勤录入",
     users: "后台用户",
     io: "导入导出",
@@ -314,6 +315,7 @@
     students: loadStudents,
     sessions: loadSessions,
     attendance: loadAttendanceSessions,
+    wps: loadWpsForms,
     users: loadUsers,
     io: function () { /* 纯静态表单 */ },
     database: loadDatabase,
@@ -594,7 +596,6 @@
 
   /* ---------------- 考勤录入 ---------------- */
   async function loadAttendanceSessions() {
-    await loadWpsForms();
     const data = await req("/api/admin/sessions?limit=200&offset=0");
     state.sessions = data.sessions || [];
     const select = $("attSessionSelect");
@@ -629,6 +630,8 @@
       return;
     }
     state.wpsForms = data.items || [];
+    const baseInput = $("wpsPublicBase");
+    if (baseInput && document.activeElement !== baseInput) baseInput.value = data.publicBase || "";
     if (!state.wpsForms.length) {
       tbody.innerHTML = '<tr><td colspan="6" class="muted">还没有绑定表单，点右上角「+ 绑定新表单」</td></tr>';
       return;
@@ -654,7 +657,7 @@
           "<td>" +
             "<button type='button' class='btn btn-ghost btn-sm' data-save='" + esc(form.id) + "'>保存</button> " +
             "<button type='button' class='btn btn-ghost btn-sm' data-clear='" + esc(form.id) + "'>解除定向</button> " +
-            "<button type='button' class='btn btn-ghost btn-sm' data-copy='" + esc(form.path) + "'>地址</button> " +
+            "<button type='button' class='btn btn-ghost btn-sm' data-copy='" + esc(form.url || form.path) + "'>地址</button> " +
             "<button type='button' class='btn btn-ghost btn-sm' data-del='" + esc(form.id) + "'>删除</button>" +
           "</td>" +
           "</tr>";
@@ -707,14 +710,19 @@
   }
 
   async function addWpsForm() {
-    const name = window.prompt("给这张表单起个名字（例如 线性代数·周三早八）");
+    const name = window.prompt("给这张表单起个名字（例如 0784班打卡）");
     if (!name || !name.trim()) return;
+    let base = (($("wpsPublicBase") || {}).value || "").trim();
+    if (!base) {
+      const typed = window.prompt("本机公网域名（cpolar 隧道地址，例如 https://xxx.cpolar.cn）\n\n可以先留空，稍后在页面顶部补填");
+      base = (typed || "").trim();
+    }
     try {
       const data = await req("/api/admin/wps/forms", {
         method: "POST",
-        body: JSON.stringify({ name: name.trim() })
+        body: JSON.stringify({ name: name.trim(), baseUrl: base })
       });
-      const url = location.origin + data.path;
+      const url = data.url || (location.origin + data.path);
       await loadWpsForms();
       window.prompt("把下面的地址填到 WPS 表单 → 设置 → 数据推送，然后点「校验并绑定」", url);
     } catch (err) {
@@ -725,6 +733,17 @@
   function bindWps() {
     const add = $("btnAddForm");
     if (add) add.addEventListener("click", addWpsForm);
+    const saveBase = $("btnSaveBase");
+    if (saveBase) saveBase.addEventListener("click", async () => {
+      const base = (($("wpsPublicBase") || {}).value || "").trim();
+      try {
+        await req("/api/admin/wps/public-base", { method: "POST", body: JSON.stringify({ baseUrl: base }) });
+        toast("公网域名已保存", "ok");
+        await loadWpsForms();
+      } catch (err) {
+        toast("保存失败：" + (err.message || err), "err");
+      }
+    });
     const tbody = $("wpsFormRows");
     if (!tbody) return;
     tbody.addEventListener("click", (event) => {
