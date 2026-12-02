@@ -1,5 +1,6 @@
 ﻿#pragma once
 
+#include "domain/models.h"
 #include "core/config.h"
 
 #include <QMainWindow>
@@ -54,6 +55,7 @@ private slots:
     void copyWpsPath(qint64 id);
     void deleteWpsFormRow(qint64 id);
     void showStagingDialog();
+    void onAdmitStaging(const StagingRow &row);
     void onOpenAttendance(qint64 sessionId);
     void updateStatusBar();
 
@@ -124,6 +126,9 @@ private:
     QLabel *m_wpsTunnelLabel = nullptr;
     QLabel *m_wpsStagingLabel = nullptr;
     void startTunnel(bool forNewForm);
+    /// 查询本机已有 cpolar 隧道：地址列表（空表示没有）
+    QVector<QPair<QString, QString>> queryTunnels();
+    void closeTunnelsDialog();
     QTableWidget *m_wpsTable = nullptr;
     QLabel *m_wpsInfo = nullptr;
 

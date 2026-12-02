@@ -1,4 +1,6 @@
-﻿#include "main_window.h"
+﻿#include "service/integration_service.h"
+#include "service/checkin_service.h"
+#include "main_window.h"
 
 #include "api/api.h"
 #include "auth/session.h"
@@ -30,6 +32,12 @@
 #include <QInputDialog>
 #include <QProcess>
 #include <QCloseEvent>
+#include <QJsonDocument>
+#include <QEventLoop>
+#include <QNetworkRequest>
+#include <QNetworkReply>
+#include <QNetworkAccessManager>
+#include <QFormLayout>
 #include <functional>
 #include <QDialog>
 #include <QHeaderView>
@@ -396,8 +404,10 @@ QWidget *MainWindow::buildWpsPage()
     m_wpsStart->setObjectName(QStringLiteral("primary"));
     m_wpsStop = new QPushButton(QStringLiteral("停止"), tunnelBox);
     m_wpsStop->setEnabled(false);
+    auto *closeTunnel = new QPushButton(QStringLiteral("管理隧道"), tunnelBox);
     tunnelLayout->addWidget(m_wpsStart);
     tunnelLayout->addWidget(m_wpsStop);
+    tunnelLayout->addWidget(closeTunnel);
     layout->addWidget(tunnelBox);
 
     // ---- 表单列表 ----
@@ -449,6 +459,7 @@ QWidget *MainWindow::buildWpsPage()
 
     connect(addBtn, &QPushButton::clicked, this, &MainWindow::onAddWpsForm);
     connect(stagingBtn, &QPushButton::clicked, this, &MainWindow::showStagingDialog);
+    connect(closeTunnel, &QPushButton::clicked, this, &MainWindow::closeTunnelsDialog);
     connect(m_wpsStart, &QPushButton::clicked, this, [this]() { startTunnel(false); });
     connect(m_wpsStop, &QPushButton::clicked, this, &MainWindow::onStopWpsTunnel);
     connect(m_wpsTable, &QTableWidget::itemChanged, this, [this](QTableWidgetItem *item) {
@@ -644,6 +655,66 @@ void MainWindow::closeEvent(QCloseEvent *event)
     QMainWindow::closeEvent(event);
 }
 
+QVector<QPair<QString, QString>> MainWindow::queryTunnels()
+{
+    // cpolar 本地管理接口（ngrok 风格）：返回 {tunnels:[{public_url, proto, config:{addr}, name}]}
+    QVector<QPair<QString, QString>> result;
+    QNetworkAccessManager manager;
+    QNetworkRequest request(QUrl(QStringLiteral("http://127.0.0.1:4042/api/tunnels")));
+    request.setTransferTimeout(2500);
+    QNetworkReply *reply = manager.get(request);
+    QEventLoop loop;
+    QObject::connect(reply, &QNetworkReply::finished, &loop, &QEventLoop::quit);
+    loop.exec();
+    const QByteArray body = reply->readAll();
+    reply->deleteLater();
+    if (body.isEmpty())
+        return result;
+    const QJsonObject root = QJsonDocument::fromJson(body).object();
+    for (const QJsonValue &value : root.value(QStringLiteral("tunnels")).toArray()) {
+        const QJsonObject tunnel = value.toObject();
+        const QString url = tunnel.value(QStringLiteral("public_url")).toString();
+        QString addr = tunnel.value(QStringLiteral("config")).toObject()
+                           .value(QStringLiteral("addr")).toString();
+        if (addr.isEmpty())
+            addr = tunnel.value(QStringLiteral("addr")).toString();
+        if (!url.isEmpty())
+            result.append({url, addr});
+    }
+    return result;
+}
+
+void MainWindow::closeTunnelsDialog()
+{
+    const auto tunnels = queryTunnels();
+    if (tunnels.isEmpty()) {
+        notify(this, QStringLiteral("没有正在运行的隧道"), QStringLiteral("当前没有需要关闭的隧道"));
+        return;
+    }
+    QStringList labels;
+    for (const auto &item : tunnels)
+        labels << QStringLiteral("%1  →  本地 %2").arg(item.first, item.second);
+    bool ok = false;
+    const QString chosen = QInputDialog::getItem(
+        this, QStringLiteral("关闭隧道"),
+        QStringLiteral("选择要关闭的隧道（关闭后该地址立即失效）："), labels, 0, false, &ok);
+    if (!ok || chosen.isEmpty())
+        return;
+
+    // cpolar 管理接口不支持逐条删除时，退化为结束全部 cpolar 进程
+    QProcess killer;
+    killer.start(QStringLiteral("taskkill"),
+                 {QStringLiteral("/F"), QStringLiteral("/IM"), QStringLiteral("cpolar.exe"),
+                  QStringLiteral("/T")});
+    killer.waitForFinished(4000);
+    m_wpsBase.clear();
+    if (m_tunnel && m_tunnel->state() != QProcess::NotRunning)
+        m_tunnel->kill();
+    refreshWpsForms();
+    notify(this, QStringLiteral("隧道已关闭"),
+           QStringLiteral("已结束 cpolar 进程；重新点「启动通道」会新建一条"));
+}
+
 void MainWindow::startTunnel(bool forNewForm)
 {
     if (m_wpsPendingCreate || (m_tunnel && m_tunnel->state() != QProcess::NotRunning)) {
@@ -654,6 +725,47 @@ void MainWindow::startTunnel(bool forNewForm)
     Repository *repository = m_controller->repository();
     if (!repository)
         return;
+
+    // 先看本机有没有已经在跑的隧道：有就直接用，不重复起进程
+    const auto existing = queryTunnels();
+    if (!existing.isEmpty()) {
+        QString picked = existing.first().first;
+        if (existing.size() > 1) {
+            QStringList labels;
+            for (const auto &item : existing)
+                labels << QStringLiteral("%1  →  本地 %2").arg(item.first, item.second);
+            bool ok = false;
+            const QString chosen = QInputDialog::getItem(
+                this, QStringLiteral("已有隧道"),
+                QStringLiteral("检测到多条隧道，选择要使用的一条："), labels, 0, false, &ok);
+            if (!ok || chosen.isEmpty())
+                return;
+            picked = chosen.section(QStringLiteral("  →"), 0, 0).trimmed();
+        }
+        m_wpsBase = picked;
+        if (m_wpsTunnelLabel) {
+            m_wpsTunnelLabel->setText(QStringLiteral("● 已就绪"));
+            m_wpsTunnelLabel->setStyleSheet(QStringLiteral("color:#1f7a6e;font-weight:600"));
+        }
+        if (m_wpsUrl)
+            m_wpsUrl->setText(m_wpsBase);
+        if (m_wpsStart)
+            m_wpsStart->setEnabled(false);
+        if (m_wpsStop)
+            m_wpsStop->setEnabled(true);
+        {
+            QString saveError;
+            repository->setSetting(QStringLiteral("wps.publicBase"), m_wpsBase, &saveError);
+        }
+        if (m_wpsPendingCreate) {
+            m_wpsPendingCreate = false;
+            onAddWpsForm();
+        } else {
+            notify(this, QStringLiteral("已复用现有隧道"),
+                   QStringLiteral("地址：\n%1\n\n无需重新启动，直接用它即可").arg(m_wpsBase));
+        }
+        return;
+    }
 
     m_wpsToken = repository->setting(QStringLiteral("wps.webhookToken"));
     if (m_wpsToken.isEmpty()) {
@@ -932,6 +1044,147 @@ void MainWindow::saveWpsFormRow(qint64 id, const QString &name, qint64 targetSes
     statusBar()->showMessage(QStringLiteral("已保存"), 2000);
 }
 
+void MainWindow::onAdmitStaging(const StagingRow &row)
+{
+    Repository *repository = m_controller->repository();
+    if (!repository)
+        return;
+
+    QDialog dialog(this);
+    dialog.setWindowTitle(QStringLiteral("流入考勤"));
+    auto *outer = new QVBoxLayout(&dialog);
+    auto *form = new QFormLayout;
+
+    auto *personEdit = new QLineEdit(&dialog);
+    // 预填：能识别就用学号，否则用原始打卡人信息，审核员可改
+    personEdit->setText(row.studentNo.isEmpty() ? row.person : row.studentNo);
+    form->addRow(QStringLiteral("签到人信息"), personEdit);
+
+    auto *statusBox = new QComboBox(&dialog);
+    const QVector<QPair<QString, QString>> statuses = {
+        {QStringLiteral("已到"), QStringLiteral("present")},
+        {QStringLiteral("迟到"), QStringLiteral("late")},
+        {QStringLiteral("早退"), QStringLiteral("early")},
+        {QStringLiteral("请假"), QStringLiteral("leave")},
+        {QStringLiteral("特殊情况"), QStringLiteral("special")},
+        {QStringLiteral("缺席"), QStringLiteral("absent")},
+    };
+    for (const auto &item : statuses)
+        statusBox->addItem(item.first, item.second);
+    const int statusIndex = statusBox->findData(row.status);
+    statusBox->setCurrentIndex(statusIndex >= 0 ? statusIndex : 0);
+    form->addRow(QStringLiteral("状态"), statusBox);
+
+    auto *noteEdit = new QLineEdit(&dialog);
+    noteEdit->setText(row.note);
+    form->addRow(QStringLiteral("备注"), noteEdit);
+
+    auto *sessionBox = new QComboBox(&dialog);
+    QVector<SessionRow> sessions;
+    int sessionTotal = 0;
+    QString dbError;
+    repository->listSessions(200, 0, &sessions, &sessionTotal, &dbError);
+    for (const SessionRow &session : sessions)
+        sessionBox->addItem(QStringLiteral("%1 · %2").arg(session.date, session.course),
+                            QVariant(qlonglong(session.id)));
+    qint64 defaultSession = 0;
+    if (row.formId > 0) {
+        WpsFormRow formRow;
+        if (repository->wpsFormById(row.formId, &formRow, &dbError))
+            defaultSession = formRow.targetSessionId;
+    }
+    const int sessionIndex = sessionBox->findData(QVariant(qlonglong(defaultSession)));
+    if (sessionIndex >= 0)
+        sessionBox->setCurrentIndex(sessionIndex);
+    form->addRow(QStringLiteral("流入场次"), sessionBox);
+
+    outer->addLayout(form);
+    auto *buttons = new QHBoxLayout;
+    auto *cancel = new QPushButton(QStringLiteral("取消"), &dialog);
+    auto *ok = new QPushButton(QStringLiteral("确认流入"), &dialog);
+    ok->setObjectName(QStringLiteral("primary"));
+    buttons->addStretch(1);
+    buttons->addWidget(cancel);
+    buttons->addWidget(ok);
+    outer->addLayout(buttons);
+    connect(cancel, &QPushButton::clicked, &dialog, &QDialog::reject);
+    connect(ok, &QPushButton::clicked, &dialog, &QDialog::accept);
+
+    if (dialog.exec() != QDialog::Accepted)
+        return;
+
+    const QString person = personEdit->text().trimmed();
+    const QString status = statusBox->currentData().toString();
+    const QString note = noteEdit->text().trimmed();
+    const qint64 sessionId = sessionBox->currentData().toLongLong();
+    if (person.isEmpty() || sessionId <= 0) {
+        notify(this, QStringLiteral("信息不完整"), QStringLiteral("签到人信息和场次都要填"));
+        return;
+    }
+
+    // 解析学号（纯数字当学号，否则按姓名匹配）
+    QString studentNo = person;
+    static const QRegularExpression digits(QStringLiteral("^[0-9]{6,}$"));
+    StudentRow student;
+    QString error;
+    if (!digits.match(person).hasMatch()) {
+        QVector<StudentRow> students;
+        repository->listStudents(QString(), &students, &error);
+        QString matched;
+        int hits = 0;
+        for (const StudentRow &candidate : students) {
+            if (candidate.name.trimmed() == person.simplified()) {
+                ++hits;
+                matched = candidate.studentNo;
+            }
+        }
+        if (hits == 0) {
+            notify(this, QStringLiteral("名单里没有"), person);
+            return;
+        }
+        if (hits > 1) {
+            notify(this, QStringLiteral("重名"), QStringLiteral("请改填学号"));
+            return;
+        }
+        studentNo = matched;
+    }
+    if (!repository->studentByNo(studentNo, &student, &error)) {
+        notify(this, QStringLiteral("学号不在名单"), studentNo);
+        return;
+    }
+
+    IntegrationService integrations(*repository);
+    CheckinService checkin(*repository, integrations);
+
+    checkin::Request request;
+    request.channel = checkin::Channel::Wps;
+    request.sessionId = sessionId;
+    request.studentNo = student.studentNo;
+    request.status = status;
+    request.force = true;
+    request.idempotencyKey =
+        QStringLiteral("wps-admit-%1-%2").arg(sessionId).arg(student.studentNo);
+    QJsonObject evidence;
+    evidence.insert(QStringLiteral("source"), QStringLiteral("staging-admit-console"));
+    evidence.insert(QStringLiteral("stagedId"), row.id);
+    evidence.insert(QStringLiteral("rawPerson"), row.person);
+    if (!note.isEmpty())
+        evidence.insert(QStringLiteral("note"), note);
+    request.evidence = evidence;
+
+    const checkin::Result result =
+        checkin.submit(request, QStringLiteral("console"), QStringLiteral("local"));
+    if (result.outcome == checkin::Outcome::Rejected) {
+        notify(this, QStringLiteral("流入失败"), result.message);
+        return;
+    }
+    QVector<qint64> ids{row.id};
+    repository->markStagingArchived(ids, sessionId, &error);
+    notify(this, QStringLiteral("已流入考勤"),
+           QStringLiteral("%1 · %2").arg(student.name, statusBox->currentText()));
+    refreshWpsForms();
+}
+
 void MainWindow::showStagingDialog()
 {
     Repository *repository = m_controller->repository();
@@ -951,6 +1204,20 @@ void MainWindow::showStagingDialog()
     hint->setWordWrap(true);
     layout->addWidget(hint);
 
+    // 按表单筛选，避免多张表单的暂存混在一起
+    auto *filterRow = new QHBoxLayout;
+    filterRow->addWidget(new QLabel(QStringLiteral("表单"), &dialog));
+    auto *formFilter = new QComboBox(&dialog);
+    QVector<WpsFormRow> forms;
+    QString formError;
+    repository->listWpsForms(&forms, &formError);
+    formFilter->addItem(QStringLiteral("全部表单"), QVariant(qlonglong(0)));
+    for (const WpsFormRow &form : forms)
+        formFilter->addItem(form.name.isEmpty() ? QStringLiteral("表单 #%1").arg(form.id) : form.name,
+                            QVariant(qlonglong(form.id)));
+    filterRow->addWidget(formFilter, 1);
+    layout->addLayout(filterRow);
+
     auto *table = new QTableWidget(0, 4, &dialog);
     table->setHorizontalHeaderLabels({QStringLiteral("时间"), QStringLiteral("打卡人"),
                                       QStringLiteral("状态"), QStringLiteral("操作")});
@@ -962,13 +1229,19 @@ void MainWindow::showStagingDialog()
     layout->addWidget(table, 1);
 
     auto reload = std::make_shared<std::function<void()>>();
-    *reload = [repository, table, reload]() {
+    *reload = [this, repository, table, reload, formFilter, &dialog]() {
+        const qint64 formId = formFilter->currentData().toLongLong();
         QVector<StagingRow> rows;
         QString error;
         repository->listStaging(300, true, &rows, &error);
-        table->setRowCount(rows.size());
-        for (int i = 0; i < rows.size(); ++i) {
-            const StagingRow row = rows.at(i);
+        QVector<StagingRow> filtered;
+        for (const StagingRow &row : rows) {
+            if (formId <= 0 || row.formId == formId)
+                filtered.append(row);
+        }
+        table->setRowCount(filtered.size());
+        for (int i = 0; i < filtered.size(); ++i) {
+            const StagingRow row = filtered.at(i);
             QString when = row.pushedAt;
             when.replace(QLatin1Char('T'), QLatin1Char(' '));
             table->setItem(i, 0, new QTableWidgetItem(when.mid(5, 16)));
@@ -978,8 +1251,11 @@ void MainWindow::showStagingDialog()
             auto *ops = new QWidget(table);
             auto *opsLayout = new QHBoxLayout(ops);
             opsLayout->setContentsMargins(2, 2, 2, 2);
+            auto *admit = new QPushButton(QStringLiteral("流入考勤"), ops);
+            admit->setFixedHeight(24);
             auto *del = new QPushButton(QStringLiteral("删除"), ops);
             del->setFixedHeight(24);
+            opsLayout->addWidget(admit);
             opsLayout->addWidget(del);
             opsLayout->addStretch(1);
             table->setCellWidget(i, 3, ops);
@@ -990,6 +1266,10 @@ void MainWindow::showStagingDialog()
                                  repository->deleteStaging(id, &err);
                                  (*reload)();
                              });
+            QObject::connect(admit, &QPushButton::clicked, &dialog, [this, repository, row, reload]() {
+                onAdmitStaging(row);
+                (*reload)();
+            });
         }
     };
 
@@ -1016,6 +1296,8 @@ void MainWindow::showStagingDialog()
     QObject::connect(refresh, &QPushButton::clicked, &dialog, [reload]() { (*reload)(); });
     QObject::connect(close, &QPushButton::clicked, &dialog, &QDialog::accept);
 
+    QObject::connect(formFilter, QOverload<int>::of(&QComboBox::currentIndexChanged), &dialog,
+                     [reload]() { (*reload)(); });
     (*reload)();
     dialog.exec();
     refreshWpsForms();

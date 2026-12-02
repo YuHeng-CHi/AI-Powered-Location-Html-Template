@@ -797,14 +797,22 @@
   async function loadStaging() {
     const body = $("stagingBody");
     if (!body) return;
+    const filterEl = $("stagingFormFilter");
+    const formId = filterEl ? Number(filterEl.value || 0) : 0;
     let data;
     try {
-      data = await req("/api/admin/staging");
+      data = await req("/api/admin/staging" + (formId > 0 ? "?formId=" + formId : ""));
     } catch (err) {
       body.innerHTML = '<tr><td colspan="5" class="muted">读取失败：' + esc(err.message || err) + "</td></tr>";
       return;
     }
     state.staging = data.items || [];
+    if (filterEl && !filterEl.dataset.filled) {
+      const forms = state.wpsForms || [];
+      filterEl.innerHTML = '<option value="0">全部表单</option>' +
+        forms.map((f) => '<option value="' + esc(f.id) + '">' + esc(f.name || ("表单 #" + f.id)) + "</option>").join("");
+      filterEl.dataset.filled = "1";
+    }
     const pending = state.staging.filter((item) => !item.archivedAt);
     const dot = $("stagingDot");
     if (dot) {
@@ -830,8 +838,9 @@
         const claim = identified
           ? '<button type="button" class="btn btn-ghost btn-sm" data-claim="' + esc(item.id) + '">改认领</button>'
           : '<button type="button" class="btn btn-primary btn-sm" data-claim="' + esc(item.id) + '">认领</button>';
-        const action = claim + ' <button type="button" class="btn btn-ghost btn-sm" data-delstaging="' +
-          esc(item.id) + '">删除</button>';
+        const action = claim +
+          ' <button type="button" class="btn btn-primary btn-sm" data-admit="' + esc(item.id) + '">流入考勤</button>' +
+          ' <button type="button" class="btn btn-ghost btn-sm" data-delstaging="' + esc(item.id) + '">删除</button>';
         return "<tr>" +
           "<td>" + when + "</td>" +
           "<td>" + esc(item.person || "") + "</td>" +
@@ -841,6 +850,33 @@
           "</tr>";
       })
       .join("");
+  }
+
+  async function admitStagingItem(id) {
+    const item = (state.staging || []).find((row) => String(row.id) === String(id)) || {};
+    const personDefault = item.studentName && item.studentNo
+      ? item.studentNo
+      : (item.person || "");
+    const person = window.prompt("签到人信息（学号或姓名）", personDefault);
+    if (!person || !person.trim()) return;
+    const statusInput = window.prompt(
+      "状态：present=已到 / leave=请假 / special=特殊情况 / absent=缺席 / late=迟到 / early=早退",
+      item.status || "present");
+    if (!statusInput) return;
+    const status = statusInput.trim();
+    const noteDefault = item.note || "";
+    const note = window.prompt("备注（可留空）", noteDefault);
+    try {
+      const data = await req("/api/admin/staging/" + id + "/admit", {
+        method: "POST",
+        body: JSON.stringify({ person: person.trim(), status: status, note: (note || "").trim() })
+      });
+      toast("已流入考勤：" + (data.studentName || "") + " " + (data.status || ""), "ok");
+      await loadStaging();
+      await loadAttendanceSessions();
+    } catch (err) {
+      toast("流入失败：" + (err.message || err), "err");
+    }
   }
 
   async function deleteStagingItem(id) {
@@ -912,10 +948,14 @@
     if (archive) archive.addEventListener("click", () => archiveStaging());
     const clear = $("btnStagingClear");
     if (clear) clear.addEventListener("click", () => clearStaging());
+    const filterEl = $("stagingFormFilter");
+    if (filterEl) filterEl.addEventListener("change", () => loadStaging());
     const body = $("stagingBody");
     if (body) {
       body.addEventListener("click", (event) => {
         const btn = event.target.closest("[data-claim]");
+        const admit = event.target.closest("[data-admit]");
+        if (admit) return admitStagingItem(admit.getAttribute("data-admit"));
         const del = event.target.closest("[data-delstaging]");
         if (del) return deleteStagingItem(del.getAttribute("data-delstaging"));
         if (btn) claimStaging(btn.getAttribute("data-claim"));
