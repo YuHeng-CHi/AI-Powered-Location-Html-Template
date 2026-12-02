@@ -318,7 +318,9 @@ HttpResponse handleWpsWebhook(const ApiContext &context, const HttpRequest &requ
 
     StagingRow staged;
     QString stageError;
-    if (!context.staging->stage(person, normalizeWpsStatus(statusText), note,
+    // aid = WPS 答卷 id：同一条答卷被修改时用它定位并原地更新
+    const QString answerId = body.value(QStringLiteral("aid")).toString().trimmed();
+    if (!context.staging->stage(answerId, person, normalizeWpsStatus(statusText), note,
                                 QString::fromUtf8(QJsonDocument(body).toJson(QJsonDocument::Compact)),
                                 &staged, &stageError)) {
         return badRequest(stageError);
@@ -326,7 +328,9 @@ HttpResponse handleWpsWebhook(const ApiContext &context, const HttpRequest &requ
 
     QJsonObject payload;
     payload.insert(QStringLiteral("ok"), true);
-    payload.insert(QStringLiteral("staged"), true);
+    payload.insert(QStringLiteral("staged"), staged.outcome != QLatin1String("updated"));
+    payload.insert(QStringLiteral("updated"), staged.outcome == QLatin1String("updated"));
+    payload.insert(QStringLiteral("aid"), staged.aid);
     payload.insert(QStringLiteral("stagedId"), QJsonValue(staged.id));
     payload.insert(QStringLiteral("person"), staged.person);
     payload.insert(QStringLiteral("studentNo"), staged.studentNo);

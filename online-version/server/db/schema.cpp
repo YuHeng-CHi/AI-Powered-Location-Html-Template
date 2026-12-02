@@ -306,7 +306,9 @@ CREATE TABLE IF NOT EXISTS wps_staging (
     raw_json    TEXT    NOT NULL DEFAULT '',
     pushed_at   TEXT    NOT NULL,
     session_id  INTEGER NOT NULL DEFAULT 0,
-    archived_at TEXT    NOT NULL DEFAULT ''
+    archived_at TEXT    NOT NULL DEFAULT '',
+    aid         TEXT    NOT NULL DEFAULT '',
+    edit_count  INTEGER NOT NULL DEFAULT 0
 ))sql"),
         QStringLiteral("CREATE INDEX IF NOT EXISTS idx_staging_pushed ON wps_staging(pushed_at)"),
         QStringLiteral("CREATE INDEX IF NOT EXISTS idx_staging_session ON wps_staging(session_id)"),
@@ -327,6 +329,14 @@ CREATE TABLE IF NOT EXISTS wps_staging (
 
     // ---- 增量补列：老库升级走这里，不写历史迁移脚本 ----
     // 签到时间窗与教室在 v2.1 引入，旧库需要用 ALTER 补齐。
+    // WPS 表单提交后可能被修改：用 aid 定位同一条答卷并原地更新
+    if (!ensureColumn(database, QStringLiteral("wps_staging"), QStringLiteral("aid"),
+                      QStringLiteral("TEXT NOT NULL DEFAULT ''"), errorMessage))
+        return false;
+    if (!ensureColumn(database, QStringLiteral("wps_staging"), QStringLiteral("edit_count"),
+                      QStringLiteral("INTEGER NOT NULL DEFAULT 0"), errorMessage))
+        return false;
+
     const QVector<QPair<QString, QString>> sessionColumns = {
         {QStringLiteral("window_start"), QStringLiteral("TEXT NOT NULL DEFAULT ''")},
         {QStringLiteral("window_end"), QStringLiteral("TEXT NOT NULL DEFAULT ''")},

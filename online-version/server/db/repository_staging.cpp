@@ -31,12 +31,14 @@ StagingRow readStaging(const QSqlQuery &query)
     row.pushedAt = query.value(9).toString();
     row.sessionId = query.value(10).toLongLong();
     row.archivedAt = query.value(11).toString();
+    row.aid = query.value(12).toString();
+    row.editCount = query.value(13).toInt();
     return row;
 }
 
 const char *kStagingColumns =
     "id, person, student_no, student_id, status, note, outcome, message, raw_json, "
-    "pushed_at, session_id, archived_at";
+    "pushed_at, session_id, archived_at, aid, edit_count";
 
 } // namespace
 
@@ -45,7 +47,7 @@ bool Repository::insertStaging(const StagingRow &row, qint64 *newId, QString *er
     QSqlQuery query(connection());
     query.prepare(QStringLiteral(
         "INSERT INTO wps_staging (person, student_no, student_id, status, note, outcome, "
-        "message, raw_json, pushed_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)"));
+        "message, raw_json, pushed_at, aid) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"));
     // QString 为空且未赋值时是 null，会绑成 SQL NULL，与 NOT NULL 冲突
     const auto text = [](const QString &value) {
         return value.isNull() ? QString::fromLatin1("") : value;
@@ -59,6 +61,7 @@ bool Repository::insertStaging(const StagingRow &row, qint64 *newId, QString *er
     query.addBindValue(text(row.message));
     query.addBindValue(text(row.rawJson));
     query.addBindValue(text(row.pushedAt));
+    query.addBindValue(text(row.aid));
     if (!query.exec()) {
         setError(error, QStringLiteral("写入暂存失败："), query);
         return false;
@@ -106,6 +109,55 @@ bool Repository::stagingById(qint64 id, StagingRow *out, QString *error) const
     if (!query.next())
         return false;
     *out = readStaging(query);
+    return true;
+}
+
+bool Repository::stagingByAid(const QString &aid, StagingRow *out, QString *error) const
+{
+    if (!out || aid.trimmed().isEmpty())
+        return false;
+    QSqlQuery query(connection());
+    query.prepare(QStringLiteral("SELECT %1 FROM wps_staging WHERE aid = ? ORDER BY id DESC LIMIT 1")
+                      .arg(QString::fromLatin1(kStagingColumns)));
+    query.addBindValue(aid.trimmed());
+    if (!query.exec()) {
+        setError(error, QStringLiteral("按答卷号查询失败："), query);
+        return false;
+    }
+    if (!query.next())
+        return false;
+    *out = readStaging(query);
+    return true;
+}
+
+bool Repository::updateStagingAnswer(qint64 id, const QString &person, const QString &studentNo,
+                                     qint64 studentId, const QString &status, const QString &note,
+                                     const QString &outcome, const QString &message,
+                                     const QString &rawJson, const QString &pushedAt,
+                                     QString *error)
+{
+    const auto text = [](const QString &value) {
+        return value.isNull() ? QString::fromLatin1("") : value;
+    };
+    QSqlQuery query(connection());
+    query.prepare(QStringLiteral(
+        "UPDATE wps_staging SET person = ?, student_no = ?, student_id = ?, status = ?, "
+        "note = ?, outcome = ?, message = ?, raw_json = ?, pushed_at = ?, "
+        "edit_count = edit_count + 1 WHERE id = ?"));
+    query.addBindValue(text(person));
+    query.addBindValue(text(studentNo));
+    query.addBindValue(studentId);
+    query.addBindValue(text(status));
+    query.addBindValue(text(note));
+    query.addBindValue(text(outcome));
+    query.addBindValue(text(message));
+    query.addBindValue(text(rawJson));
+    query.addBindValue(text(pushedAt));
+    query.addBindValue(id);
+    if (!query.exec()) {
+        setError(error, QStringLiteral("更新暂存记录失败："), query);
+        return false;
+    }
     return true;
 }
 

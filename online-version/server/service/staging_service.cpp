@@ -40,8 +40,9 @@ qint64 StagingService::resolveTargetSession(const QString &isoDate, QString *err
     return 0;
 }
 
-bool StagingService::stage(const QString &person, const QString &status, const QString &note,
-                           const QString &rawJson, StagingRow *out, QString *error)
+bool StagingService::stage(const QString &aid, const QString &person, const QString &status,
+                           const QString &note, const QString &rawJson, StagingRow *out,
+                           QString *error)
 {
     const QString trimmedPerson = person.trimmed();
     if (trimmedPerson.isEmpty()) {
@@ -94,6 +95,57 @@ bool StagingService::stage(const QString &person, const QString &status, const Q
         } else {
             row.outcome = QStringLiteral("unresolved");
             row.message = QStringLiteral("学号 %1 不在名单里").arg(row.studentNo);
+        }
+    }
+
+    row.aid = aid.trimmed();
+
+    // ---- 同一答卷再次推送：学生修改了答案 ----
+    if (!row.aid.isEmpty()) {
+        StagingRow existing;
+        QString lookupError;
+        if (m_repository.stagingByAid(row.aid, &existing, &lookupError)) {
+            const bool wasArchived = !existing.archivedAt.isEmpty();
+            // 已归档的要同步改考勤：用新幂等键重放一次（force 覆盖）
+            if (wasArchived && !row.studentNo.isEmpty()) {
+                checkin::Request request;
+                request.channel = checkin::Channel::Wps;
+                request.sessionId = existing.sessionId;
+                request.studentNo = row.studentNo;
+                request.status = row.status;
+                request.force = true;
+                request.idempotencyKey =
+                    QStringLiteral("wps-stage-%1-edit-%2").arg(existing.id).arg(existing.editCount + 1);
+                QJsonObject evidence;
+                evidence.insert(QStringLiteral("source"), QStringLiteral("wps-staging-edit"));
+                evidence.insert(QStringLiteral("stagedId"), existing.id);
+                evidence.insert(QStringLiteral("person"), row.person);
+                evidence.insert(QStringLiteral("edited"), true);
+                request.evidence = evidence;
+                m_checkin.submit(request, QStringLiteral("wps-edit"), QStringLiteral("webhook"));
+            }
+            if (!m_repository.updateStagingAnswer(existing.id, row.person, row.studentNo,
+                                                  row.studentId, row.status, row.note,
+                                                  row.outcome, row.message, row.rawJson,
+                                                  row.pushedAt, error))
+                return false;
+            qInfo().noquote() << QStringLiteral("staging: 答卷 %1 被修改，已原地更新（归档过=%2）")
+                                     .arg(row.aid)
+                                     .arg(wasArchived ? QStringLiteral("是") : QStringLiteral("否"));
+            if (out) {
+                StagingRow updated;
+                QString readError;
+                if (m_repository.stagingByAid(row.aid, &updated, &readError)) {
+                    updated.outcome = QStringLiteral("updated");
+                    *out = updated;
+                    return true;
+                }
+            }
+            row.id = existing.id;
+            row.outcome = QStringLiteral("updated");
+            if (out)
+                *out = row;
+            return true;
         }
     }
 

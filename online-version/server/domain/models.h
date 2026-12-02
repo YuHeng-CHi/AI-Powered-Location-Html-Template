@@ -34,6 +34,8 @@ struct StagingRow
     QString pushedAt;
     qint64 sessionId = 0;
     QString archivedAt;
+    QString aid;       ///< WPS 答卷 id，用于识别「同一条被修改」
+    int editCount = 0; ///< 被修改的次数
 };
 /// 场次（checkin_sessions 表）。统计字段由 attendance_records 反算，保证与明细一致。
 struct SessionRow

@@ -62,6 +62,13 @@ public:
     bool insertStaging(const StagingRow &row, qint64 *newId, QString *error);
     bool listStaging(int limit, bool onlyUnarchived, QVector<StagingRow> *out, QString *error) const;
     bool stagingById(qint64 id, StagingRow *out, QString *error) const;
+    /// 按 WPS 答卷 id 找暂存记录（提交后被修改时用来原地更新）
+    bool stagingByAid(const QString &aid, StagingRow *out, QString *error) const;
+    /// 原地更新一条暂存记录（答卷被修改）
+    bool updateStagingAnswer(qint64 id, const QString &person, const QString &studentNo,
+                             qint64 studentId, const QString &status, const QString &note,
+                             const QString &outcome, const QString &message,
+                             const QString &rawJson, const QString &pushedAt, QString *error);
     /// 手工把一条暂存记录指向某个学生（用于「查无此人」的记录）
     bool updateStagingStudent(qint64 id, const QString &studentNo, qint64 studentId,
                               const QString &studentName, QString *error);

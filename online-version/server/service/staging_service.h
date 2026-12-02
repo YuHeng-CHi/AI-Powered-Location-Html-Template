@@ -22,8 +22,9 @@ public:
     StagingService(Repository &repository, CheckinService &checkin);
 
     /// 推送进来：解析打卡人 -> 落暂存池（不直接写考勤）
-    bool stage(const QString &person, const QString &status, const QString &note,
-               const QString &rawJson, StagingRow *out, QString *error);
+    /// aid 是 WPS 答卷 id；同一 aid 再次推送 = 学生修改了答卷，原地更新
+    bool stage(const QString &aid, const QString &person, const QString &status,
+               const QString &note, const QString &rawJson, StagingRow *out, QString *error);
 
     /// 归档到场次；ids 为空表示全部未归档记录。返回成功写入考勤的条数
     int archive(const QVector<qint64> &ids, qint64 sessionId, const QString &actor,
