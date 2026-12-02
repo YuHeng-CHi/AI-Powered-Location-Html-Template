@@ -237,12 +237,30 @@
   // }
 
   /* ---------------- 跳转目标（?next= 白名单） ---------------- */
-  function resolveNext() {
+  function explicitNext() {
     try {
       const next = new URLSearchParams(window.location.search).get("next");
       if (next && NEXT_PAGES.includes(next)) return next;
     } catch (err) {
       /* 忽略非法查询串 */
+    }
+    return "";
+  }
+
+  function resolveNext() {
+    return explicitNext() || "index.html";
+  }
+
+  /* 管理员默认直接进后台看板，普通用户留在签到首页 */
+  async function resolveLanding(apiClient) {
+    const explicit = explicitNext();
+    if (explicit) return explicit;
+    try {
+      const me = await apiClient.me({ handleUnauthorized: false });
+      const role = me && (me.role || (me.user && me.user.role));
+      if (role === "admin") return "admin.html";
+    } catch (err) {
+      /* 取不到角色就按默认走 */
     }
     return "index.html";
   }
@@ -277,7 +295,7 @@
     setLoading(true);
     try {
       await apiClient.login(username, password, !!(rememberEl && rememberEl.checked));
-      window.location.replace(resolveNext());
+      window.location.replace(await resolveLanding(apiClient));
     } catch (err) {
       setLoading(false);
       const isNetwork = err && (err.status === 0 || err.code === "network_error");
@@ -301,7 +319,7 @@
     if (!apiClient || !apiClient.getToken()) return false;
     try {
       await apiClient.me({ handleUnauthorized: false });
-      window.location.replace(resolveNext());
+      window.location.replace(await resolveLanding(apiClient));
       return true;
     } catch (err) {
       if (err && err.status === 401) {
