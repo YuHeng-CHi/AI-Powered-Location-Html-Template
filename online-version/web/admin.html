@@ -470,6 +470,14 @@
             <label for="setSiteTitle">站点标题</label>
             <input type="text" id="setSiteTitle" data-setting="site.title" />
           </div>
+          <div class="field">
+            <label for="setAccessCode">报告页访问口令</label>
+            <input type="text" id="setAccessCode" data-setting="site.accessCode"
+                   placeholder="留空 = 关闭口令保护，任何人可看报告" />
+          </div>
+          <p class="hint" style="margin:-4px 0 10px;font-size:12.5px;color:#5b748c">
+            支持中文。访客在欢迎页输入该口令后才能查看签到报告。
+          </p>
           <button type="button" class="btn btn-primary" id="btnSaveSettings">保存设置</button>
         </section>
 
@@ -514,6 +522,6 @@
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
 <script src="src/js/api.js?v=2.2.1"></script>
-  <script src="src/js/admin.js?v=2.5.0"></script>
+  <script src="src/js/admin.js?v=2.5.1"></script>
 </body>
 </html>
