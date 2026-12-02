@@ -1010,12 +1010,11 @@ void registerCheckinRoutes(Router &router, ApiContext &context)
             item.insert(QStringLiteral("path"), path);
             item.insert(QStringLiteral("url"),
                         publicBase.isEmpty() ? QString() : publicBase + path);
-            // B 方案：令牌当 bind_code 查询参数
-            const QString queryPath =
-                QStringLiteral("/api/integrations/wps/webhook?bind_code=") + copy.token;
-            item.insert(QStringLiteral("queryPath"), queryPath);
-            item.insert(QStringLiteral("queryUrl"),
-                        publicBase.isEmpty() ? QString() : publicBase + queryPath);
+            // A 方案：令牌在路径里，末尾 ?bind_code= 由用户补 WPS 弹窗里的数字
+            const QString bindPath = path + QStringLiteral("?bind_code=");
+            item.insert(QStringLiteral("bindPath"), bindPath);
+            item.insert(QStringLiteral("bindUrl"),
+                        publicBase.isEmpty() ? QString() : publicBase + bindPath);
             item.insert(QStringLiteral("targetSessionId"), QJsonValue(copy.targetSessionId));
             // 绿灯 = Free（未定向）；黄灯 = 已重定向
             item.insert(QStringLiteral("state"),
@@ -1071,10 +1070,10 @@ void registerCheckinRoutes(Router &router, ApiContext &context)
         payload.insert(QStringLiteral("token"), token);
         payload.insert(QStringLiteral("path"), path);
         payload.insert(QStringLiteral("url"), publicBase.isEmpty() ? QString() : publicBase + path);
-        const QString queryPath = QStringLiteral("/api/integrations/wps/webhook?bind_code=") + token;
-        payload.insert(QStringLiteral("queryPath"), queryPath);
-        payload.insert(QStringLiteral("queryUrl"),
-                       publicBase.isEmpty() ? QString() : publicBase + queryPath);
+        const QString bindPath = path + QStringLiteral("?bind_code=");
+        payload.insert(QStringLiteral("bindPath"), bindPath);
+        payload.insert(QStringLiteral("bindUrl"),
+                       publicBase.isEmpty() ? QString() : publicBase + bindPath);
         payload.insert(QStringLiteral("publicBase"), publicBase);
         return jsonOk(payload);
     });

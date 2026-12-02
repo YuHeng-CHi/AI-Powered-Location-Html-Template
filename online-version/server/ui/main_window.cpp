@@ -904,7 +904,8 @@ void MainWindow::copyWpsPath(qint64 id)
     QString error;
     if (!repository->wpsFormById(id, &form, &error))
         return;
-    const QString path = QStringLiteral("/api/integrations/wps/webhook?bind_code=") + form.token;
+    const QString path = QStringLiteral("/api/integrations/wps/webhook/") + form.token
+        + QStringLiteral("?bind_code=");
     const QString full = m_wpsBase.isEmpty() ? path : m_wpsBase + path;
     QGuiApplication::clipboard()->setText(full);
     notify(this, m_wpsBase.isEmpty() ? QStringLiteral("已复制路径（通道未启动）")
@@ -966,13 +967,15 @@ void MainWindow::onAddWpsForm()
     }
     repository->setSetting(QStringLiteral("wps.publicBase"), m_wpsBase, &error);
 
-    // B 方案：令牌放在 bind_code 查询参数里
+    // A 方案：令牌在路径里，末尾预置 ?bind_code= 等用户补 WPS 弹窗里的数字
     const QString full = m_wpsBase
-        + QStringLiteral("/api/integrations/wps/webhook?bind_code=") + token;
+        + QStringLiteral("/api/integrations/wps/webhook/") + token
+        + QStringLiteral("?bind_code=");
     QGuiApplication::clipboard()->setText(full);
     refreshWpsForms();
     notify(this, QStringLiteral("表单已就绪，推送地址已复制"),
-           QStringLiteral("粘到 WPS 表单 → 设置 → 数据推送，再点「校验并绑定」：\n\n%1")
+           QStringLiteral("粘到 WPS 表单 → 设置 → 数据推送。\n\n"
+                          "注意：= 后面补上弹窗里显示的那串数字，再点「校验并绑定」：\n\n%1")
                .arg(full));
 }
 
