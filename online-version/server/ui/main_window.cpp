@@ -1052,8 +1052,6 @@ void MainWindow::onAdmitStaging(const StagingRow &row)
     auto *statusBox = new QComboBox(&dialog);
     const QVector<QPair<QString, QString>> statuses = {
         {QStringLiteral("已到"), QStringLiteral("present")},
-        {QStringLiteral("迟到"), QStringLiteral("late")},
-        {QStringLiteral("早退"), QStringLiteral("early")},
         {QStringLiteral("请假"), QStringLiteral("leave")},
         {QStringLiteral("特殊情况"), QStringLiteral("special")},
         {QStringLiteral("缺勤"), QStringLiteral("absent")},

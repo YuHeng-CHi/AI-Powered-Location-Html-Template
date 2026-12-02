@@ -11,10 +11,11 @@ namespace ov::ui::page {
 
 const QStringList &statusKeys()
 {
-    // 与后端/WPS 表单一致：已到 / 迟到 / 早退 / 请假 / 特殊情况 / 缺勤
+    // 与 WPS 签到表单一致：只有 已到 / 请假 / 特殊情况 / 缺勤
+    // （历史数据里的 late/early 仍按原标签显示，只是不再提供选择）
     static const QStringList keys = {
-        QStringLiteral("present"), QStringLiteral("late"), QStringLiteral("early"),
-        QStringLiteral("leave"), QStringLiteral("special"), QStringLiteral("absent"),
+        QStringLiteral("present"), QStringLiteral("leave"),
+        QStringLiteral("special"), QStringLiteral("absent"),
     };
     return keys;
 }
@@ -22,8 +23,8 @@ const QStringList &statusKeys()
 const QStringList &statusLabels()
 {
     static const QStringList labels = {
-        QStringLiteral("已到"), QStringLiteral("迟到"), QStringLiteral("早退"),
-        QStringLiteral("请假"), QStringLiteral("特殊情况"), QStringLiteral("缺勤"),
+        QStringLiteral("已到"), QStringLiteral("请假"),
+        QStringLiteral("特殊情况"), QStringLiteral("缺勤"),
     };
     return labels;
 }

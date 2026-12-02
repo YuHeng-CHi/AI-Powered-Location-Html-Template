@@ -9,6 +9,9 @@
   const api = (window.OV && window.OV.api) || null;
 
   const ROLE_LABELS = { admin: "管理员", student: "学生" };
+  // 下拉只提供四态；late/early 保留在标签表里用于显示历史数据
+  const STATUS_OPTIONS = ["present", "leave", "special", "absent"];
+
   const STATUS_LABELS = {
     present: "已到",
     late: "迟到",
@@ -1000,7 +1003,7 @@
 
     grid.innerHTML = records
       .map((record) => {
-        const options = Object.keys(STATUS_LABELS)
+        const options = STATUS_OPTIONS
           .map((key) =>
             '<option value="' + key + '"' + (record.status === key ? " selected" : "") + ">" +
             STATUS_LABELS[key] + "</option>")
