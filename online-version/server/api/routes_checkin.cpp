@@ -1,4 +1,4 @@
-#include "routes.h"
+﻿#include "routes.h"
 
 #include "api/api_context.h"
 #include "api_common.h"
@@ -10,6 +10,7 @@
 #include "domain/checkin.h"
 #include "http/router.h"
 #include "serialize.h"
+#include "service/checkin_pass.h"
 #include "service/checkin_service.h"
 #include "service/integration_service.h"
 #include "service/intent_parser.h"
@@ -685,6 +686,124 @@ void registerCheckinRoutes(Router &router, ApiContext &context)
         payload.insert(QStringLiteral("generatedAt"), QDateTime::currentDateTime().toString(Qt::ISODate));
         payload.insert(QStringLiteral("sheets"), sheets);
         return jsonOk(payload);
+    });
+
+    // ============================================================
+    // 一次性签到口令 + 扫码签到
+    //   教师端：POST /api/admin/sessions/:id/checkin-pass  拿口令与过期时间
+    //   学生端：GET  /api/public/checkin-pass?s=&e=&k=      校验并取场次信息
+    //   学生端：POST /api/public/checkin-pass               提交签到
+    // 口令是无状态的（见 service/checkin_pass.h），不建表、不清理。
+    // ============================================================
+    router.add(QStringLiteral("POST"),
+               QStringLiteral("/api/admin/sessions/:id/checkin-pass"),
+               [context](const HttpRequest &request) -> HttpResponse {
+        const ApiCaller caller = resolveCaller(context, request);
+        HttpResponse error;
+        if (!requireAdmin(caller, &error))
+            return error;
+
+        const qint64 sessionId = request.pathParamInt("id");
+        SessionRow session;
+        QString dbError;
+        if (sessionId <= 0 || !context.repository->sessionById(sessionId, &session, &dbError))
+            return badRequest(QStringLiteral("场次不存在"));
+
+        QJsonObject body;
+        if (!request.body.isEmpty() && !parseJsonObject(request, &body, &error))
+            return error;
+
+        int ttl = 300;
+        if (body.value(QStringLiteral("ttlSeconds")).isDouble())
+            ttl = body.value(QStringLiteral("ttlSeconds")).toInt();
+        ttl = qBound(30, ttl, 7200);
+
+        const qint64 expiresAt = QDateTime::currentSecsSinceEpoch() + ttl;
+        QJsonObject payload;
+        payload.insert(QStringLiteral("sessionId"), QJsonValue(sessionId));
+        payload.insert(QStringLiteral("code"), service::CheckinPass::issue(sessionId, expiresAt));
+        payload.insert(QStringLiteral("expiresAt"), QJsonValue(expiresAt));
+        payload.insert(QStringLiteral("ttlSeconds"), ttl);
+        payload.insert(QStringLiteral("date"), session.date);
+        payload.insert(QStringLiteral("course"), session.course);
+        return jsonOk(payload);
+    });
+
+    router.add(QStringLiteral("GET"), QStringLiteral("/api/public/checkin-pass"),
+               [context](const HttpRequest &request) -> HttpResponse {
+        const qint64 sessionId = request.queryValue(QStringLiteral("s")).toLongLong();
+        const qint64 expiresAt = request.queryValue(QStringLiteral("e")).toLongLong();
+        const QString code = request.queryValue(QStringLiteral("k")).trimmed().toUpper();
+
+        if (sessionId <= 0 || expiresAt <= 0)
+            return badRequest(QStringLiteral("签到链接不完整"));
+        if (expiresAt < QDateTime::currentSecsSinceEpoch())
+            return HttpResponse::error(410, QStringLiteral("pass_expired"),
+                                       QStringLiteral("这个签到二维码已过期，请让老师重新生成"));
+        if (!service::CheckinPass::verify(sessionId, expiresAt, code))
+            return HttpResponse::error(403, QStringLiteral("pass_invalid"),
+                                       QStringLiteral("签到口令无效"));
+
+        SessionRow session;
+        QString dbError;
+        if (!context.repository->sessionById(sessionId, &session, &dbError))
+            return HttpResponse::error(410, QStringLiteral("pass_expired"),
+                                       QStringLiteral("场次已不存在"));
+
+        QJsonObject out;
+        QJsonObject info;
+        info.insert(QStringLiteral("id"), QJsonValue(sessionId));
+        info.insert(QStringLiteral("date"), session.date);
+        info.insert(QStringLiteral("course"), session.course);
+        out.insert(QStringLiteral("session"), info);
+        out.insert(QStringLiteral("expiresAt"), QJsonValue(expiresAt));
+        out.insert(QStringLiteral("expiresInSeconds"),
+                   QJsonValue(expiresAt - QDateTime::currentSecsSinceEpoch()));
+        return jsonOk(out);
+    });
+
+    router.add(QStringLiteral("POST"), QStringLiteral("/api/public/checkin-pass"),
+               [context](const HttpRequest &request) -> HttpResponse {
+        QJsonObject body;
+        HttpResponse error;
+        if (!parseJsonObject(request, &body, &error))
+            return error;
+
+        const qint64 sessionId = static_cast<qint64>(body.value(QStringLiteral("s")).toDouble());
+        const qint64 expiresAt = static_cast<qint64>(body.value(QStringLiteral("e")).toDouble());
+        const QString code = body.value(QStringLiteral("k")).toString().trimmed().toUpper();
+        const QString studentNo = body.value(QStringLiteral("studentNo")).toString().trimmed();
+
+        if (sessionId <= 0 || expiresAt <= 0 || code.isEmpty())
+            return badRequest(QStringLiteral("签到链接不完整"));
+        if (studentNo.isEmpty())
+            return badRequest(QStringLiteral("请填写学号"));
+        if (expiresAt < QDateTime::currentSecsSinceEpoch())
+            return HttpResponse::error(410, QStringLiteral("pass_expired"),
+                                       QStringLiteral("这个签到二维码已过期，请让老师重新生成"));
+        if (!service::CheckinPass::verify(sessionId, expiresAt, code))
+            return HttpResponse::error(403, QStringLiteral("pass_invalid"),
+                                       QStringLiteral("签到口令无效"));
+
+        checkin::Request checkinRequest;
+        checkinRequest.channel = checkin::Channel::Manual;
+        checkinRequest.sessionId = sessionId;
+        checkinRequest.studentNo = studentNo;
+        checkinRequest.status = QStringLiteral("present");
+
+        QJsonObject evidence;
+        evidence.insert(QStringLiteral("source"), QStringLiteral("qr-pass"));
+        evidence.insert(QStringLiteral("passExpiresAt"), QJsonValue(expiresAt));
+        evidence.insert(QStringLiteral("userAgent"),
+                        request.header(QStringLiteral("user-agent")).left(80));
+        checkinRequest.evidence = evidence;
+
+        const checkin::Result result = context.checkin->submit(
+            checkinRequest, QStringLiteral("扫码签到"), request.peerAddress);
+
+        if (result.outcome == checkin::Outcome::Rejected)
+            return policyRejection(result);
+        return jsonOk(checkinResultJson(result));
     });
 }
 

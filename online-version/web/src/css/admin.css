@@ -1,4 +1,4 @@
-/* ============================================================
+﻿/* ============================================================
    admin.css · 后台管理控制台（正式发布版）
    与前台共用同一套设计变量：深海蓝 + 银杏金 + 海浪青
    控制台追求信息密度与可读性，因此采用浅色数据底 + 玻璃侧栏
@@ -687,3 +687,16 @@ input::placeholder, textarea::placeholder { color: #a9bccd; }
 @media (prefers-reduced-motion: reduce) {
   * { animation: none !important; transition: none !important; }
 }
+
+/* ---------- 导航里的外链项（如「签到二维码」）---------- */
+.adm-nav .nav-link {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  border-radius: 10px;
+  color: inherit;
+  text-decoration: none;
+  font-size: 13.5px;
+}
+.adm-nav .nav-link:hover { background: rgba(42, 157, 143, 0.1); }

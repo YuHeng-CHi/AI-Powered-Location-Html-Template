@@ -25,7 +25,12 @@ if (Test-Path $qtBin) { $env:PATH = $qtBin + ';' + $env:PATH }
 $tmp = Join-Path $root 'tests\tmp'
 New-Item -ItemType Directory -Force -Path $tmp | Out-Null
 $db = Join-Path $tmp ('smoke-' + [guid]::NewGuid().ToString('N').Substring(0, 6) + '.db')
+# WAL 模式下必须三件一起拷：只拷主库会丢掉最近未 checkpoint 的写入
 Copy-Item (Join-Path $root 'data\attendance.db') $db -Force
+foreach ($suffix in @('-wal', '-shm')) {
+    $src = Join-Path $root ('data\attendance.db' + $suffix)
+    if (Test-Path $src) { Copy-Item $src ($db + $suffix) -Force }
+}
 
 $script:pass = 0
 $script:fail = 0
@@ -194,6 +199,9 @@ try {
     Write-Host ''
     Write-Host '-- 后台：场次与考勤重算 --' -ForegroundColor Cyan
     $today = (Get-Date).ToString('yyyy-MM-dd')
+    # 场次表对日期有唯一约束：当天已有场次时先清掉（只在临时库里操作）
+    $existingToday = (Invoke-ApiJson '/api/admin/sessions?limit=80' 'GET' $null $adminToken).sessions | Where-Object { $_.date -eq $today }
+    foreach ($row in $existingToday) { $null = Invoke-Api ('/api/admin/sessions/' + $row.id) 'DELETE' $null $adminToken }
     $session = Invoke-ApiJson '/api/admin/sessions' 'POST' @{ date = $today; course = '冒烟测试课'; avgTime = '08:00' } $adminToken
     $sessionId = $session.session.id
     Check '新建场次成功（默认全勤）' ($sessionId -gt 0 -and $session.session.present -eq 28)
@@ -299,6 +307,23 @@ try {
     Check '可通过 openid 绑定关系签到' ($byIdentity.ok -eq $true)
 
     Check '集成出箱记录了事件' ((Invoke-ApiJson '/api/admin/integrations/outbox' 'GET' $null $adminToken).total -ge 1)
+    # ---- 一次性签到口令 + 二维码 ----
+    $passInfo = Invoke-ApiJson ('/api/admin/sessions/' + $checkinSessionId + '/checkin-pass') 'POST' @{ ttlSeconds = 300 } $adminToken
+    Check '生成签到口令成功' ($passInfo.code.Length -eq 6 -and $passInfo.expiresAt -gt 0)
+    $passQuery = '?s=' + $passInfo.sessionId + '&e=' + $passInfo.expiresAt + '&k=' + $passInfo.code
+    $passCheck = Invoke-ApiJson ('/api/public/checkin-pass' + $passQuery)
+    Check '口令可校验并返回场次' ([bool]$passCheck.session -and $passCheck.expiresInSeconds -gt 0)
+    $passBody = @{ s = $passInfo.sessionId; e = $passInfo.expiresAt; k = $passInfo.code; studentNo = $roster[5].studentNo }
+    $passFirst = Invoke-ApiJson '/api/public/checkin-pass' 'POST' $passBody
+    Check '扫码签到成功' ($passFirst.ok -and -not $passFirst.duplicate)
+    $passAgain = Invoke-ApiJson '/api/public/checkin-pass' 'POST' $passBody
+    Check '扫码重复签到被去重' ($passAgain.duplicate -eq $true)
+    $badUrl = '/api/public/checkin-pass?s=' + $passInfo.sessionId + '&e=' + $passInfo.expiresAt + '&k=AAAAAA'
+    Check '错误口令被拒（403）' ((Get-StatusCode $badUrl) -eq 403)
+    $expiredUrl = '/api/public/checkin-pass?s=' + $passInfo.sessionId + '&e=1000000000&k=' + $passInfo.code
+    Check '过期口令被拒（410）' ((Get-StatusCode $expiredUrl) -eq 410)
+    Check '学生签到页可访问' ((Get-StatusCode '/checkin.html') -eq 200)
+    Check '二维码编码器已部署' ((Get-StatusCode '/src/js/qr.js') -eq 200)
     Check 'WPS 导出返回二维表' ((Invoke-ApiJson '/api/integrations/wps/export' 'GET' $null $adminToken).sheets.Count -eq 2)
 
     $identities = (Invoke-ApiJson '/api/admin/identities?channel=wechat' 'GET' $null $adminToken).identities | Where-Object { $_.externalId -eq 'smoke-openid-1' }
