@@ -33,12 +33,10 @@ qint64 StagingService::resolveTargetSession(const QString &isoDate, QString *err
     if (!isoDate.isEmpty() && m_repository.sessionByDate(isoDate, &session, &dbError))
         return session.id;
 
-    bool found = false;
-    if (m_repository.latestSession(&session, &found, &dbError) && found)
-        return session.id;
-
+    // 不猜：没有显式定向、也没有当天场次时保持「Free（待定向）」，
+    // 由老师在看板上手动指定，避免把数据糊到上一节课。
     if (error)
-        *error = QStringLiteral("还没有场次，无法归档");
+        *error = QStringLiteral("未定向：请在 WPS 面板选择目标场次");
     return 0;
 }
 

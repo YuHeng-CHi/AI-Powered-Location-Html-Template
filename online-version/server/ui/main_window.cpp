@@ -457,6 +457,30 @@ QWidget *MainWindow::buildSettingsPage()
     wpsButtons->addStretch(1);
     wpsLayout->addLayout(wpsButtons);
 
+    auto *wpsFormRow = new QHBoxLayout;
+    auto *wpsFormLabel = new QLabel(QStringLiteral("表单名称"), wpsBox);
+    wpsFormLabel->setFixedWidth(64);
+    m_wpsFormName = new QLineEdit(wpsBox);
+    m_wpsFormName->setPlaceholderText(QStringLiteral("例如 线性代数·周三早八"));
+    wpsFormRow->addWidget(wpsFormLabel);
+    wpsFormRow->addWidget(m_wpsFormName, 1);
+    wpsLayout->addLayout(wpsFormRow);
+
+    auto *wpsTargetRow = new QHBoxLayout;
+    auto *wpsTargetLabel = new QLabel(QStringLiteral("定向场次"), wpsBox);
+    wpsTargetLabel->setFixedWidth(64);
+    m_wpsTargetSession = new QComboBox(wpsBox);
+    wpsTargetRow->addWidget(wpsTargetLabel);
+    wpsTargetRow->addWidget(m_wpsTargetSession, 1);
+    auto *wpsSave = new QPushButton(QStringLiteral("保存设置"), wpsBox);
+    wpsTargetRow->addWidget(wpsSave);
+    wpsLayout->addLayout(wpsTargetRow);
+
+    m_wpsInfo = new QLabel(QStringLiteral("状态读取中…"), wpsBox);
+    m_wpsInfo->setObjectName(QStringLiteral("hint"));
+    m_wpsInfo->setWordWrap(true);
+    wpsLayout->addWidget(m_wpsInfo);
+
     auto *wpsHint = new QLabel(
         QStringLiteral("说明：点一下会自动拉起 cpolar 隧道（指向本机 80 端口），拿到公网地址并拼好回调地址；"
                        "把地址粘到 WPS 表单 → 设置 → 数据推送即可。cpolar 重启后地址会变，重新点一次再改 WPS。"),
@@ -476,6 +500,7 @@ QWidget *MainWindow::buildSettingsPage()
     maintLayout->addStretch(1);
     layout->addWidget(maintBox, 1);
 
+    connect(wpsSave, &QPushButton::clicked, this, &MainWindow::onSaveWpsConfig);
     connect(m_wpsStart, &QPushButton::clicked, this, &MainWindow::onStartWpsTunnel);
     connect(m_wpsStop, &QPushButton::clicked, this, &MainWindow::onStopWpsTunnel);
     connect(wpsCopy, &QPushButton::clicked, this, &MainWindow::onCopyWpsUrl);
@@ -543,6 +568,7 @@ void MainWindow::refreshAllPages()
             m_classCourse->setText(repository->setting(QStringLiteral("class.course")));
         if (m_classTimeLabel)
             m_classTimeLabel->setText(repository->setting(QStringLiteral("class.timeLabel")));
+        refreshWpsStatus();
         if (m_seedStatusBox) {
             const QString seed = repository->setting(QStringLiteral("session.defaultStatus"),
                                                      QStringLiteral("present"));
@@ -644,6 +670,85 @@ void MainWindow::onStartWpsTunnel()
     m_tunnel->start(cpolar, {QStringLiteral("http"), QString::number(targetPort), QStringLiteral("-log=stdout")});
     m_wpsStatus->setText(QStringLiteral("正在启动 cpolar…"));
     m_wpsStart->setEnabled(false);
+}
+
+void MainWindow::refreshWpsStatus()
+{
+    Repository *repository = m_controller->repository();
+    if (!repository || !m_wpsInfo)
+        return;
+
+    QVector<StagingRow> pending;
+    QString dbError;
+    repository->listStaging(300, true, &pending, &dbError);
+    QDateTime lastPush;
+    bool hasPush = false;
+    repository->latestStagingPush(&lastPush, &hasPush, &dbError);
+
+    const QString token = repository->setting(QStringLiteral("wps.webhookToken"));
+    const QString bindAt = repository->setting(QStringLiteral("wps.lastBindAt"));
+    const QString formName = repository->setting(QStringLiteral("wps.formName"));
+    const QString target = repository->setting(QStringLiteral("wps.sessionId"));
+
+    if (m_wpsFormName && m_wpsFormName->text() != formName
+        && m_wpsFormName->text().isEmpty())
+        m_wpsFormName->setText(formName);
+
+    // 定向场次下拉
+    if (m_wpsTargetSession) {
+        const qint64 current = target.isEmpty() ? 0 : target.toLongLong();
+        m_wpsTargetSession->clear();
+        m_wpsTargetSession->addItem(QStringLiteral("自动（按推送日期匹配）"), QVariant(qlonglong(0)));
+        QVector<SessionRow> sessions;
+        int sessionTotal = 0;
+        if (repository->listSessions(200, 0, &sessions, &sessionTotal, &dbError)) {
+            for (const SessionRow &session : sessions) {
+                m_wpsTargetSession->addItem(
+                    QStringLiteral("%1 · %2").arg(session.date, session.course),
+                    QVariant(qlonglong(session.id)));
+            }
+        }
+        const int index = m_wpsTargetSession->findData(QVariant(qlonglong(current)));
+        m_wpsTargetSession->setCurrentIndex(index >= 0 ? index : 0);
+    }
+
+    QStringList parts;
+    parts << (token.isEmpty() ? QStringLiteral("⚠ 未配置令牌") : QStringLiteral("✓ 令牌已配置"));
+    parts << (bindAt.isEmpty() ? QStringLiteral("⚠ 未绑定") : QStringLiteral("✓ 已绑定"));
+    parts << QStringLiteral("待归档 %1 条").arg(pending.size());
+    if (hasPush)
+        parts << QStringLiteral("最近推送 %1")
+                     .arg(lastPush.toString(QStringLiteral("MM-dd HH:mm")));
+    const bool idle = hasPush
+        && lastPush.secsTo(QDateTime::currentDateTime()) >= 30 * 60;
+    if (idle && target.isEmpty())
+        parts << QStringLiteral("Free · 待定向");
+    m_wpsInfo->setText(parts.join(QStringLiteral(" · ")));
+}
+
+void MainWindow::onSaveWpsConfig()
+{
+    Repository *repository = m_controller->repository();
+    if (!repository)
+        return;
+    QString error;
+    if (m_wpsFormName
+        && !repository->setSetting(QStringLiteral("wps.formName"),
+                                   m_wpsFormName->text().trimmed(), &error)) {
+        notify(this, QStringLiteral("保存失败"), error);
+        return;
+    }
+    if (m_wpsTargetSession) {
+        const qint64 id = m_wpsTargetSession->currentData().toLongLong();
+        if (!repository->setSetting(QStringLiteral("wps.sessionId"),
+                                    id > 0 ? QString::number(id) : QString(), &error)) {
+            notify(this, QStringLiteral("保存失败"), error);
+            return;
+        }
+    }
+    notify(this, QStringLiteral("已保存"), QStringLiteral("WPS 表单命名/定向已更新"));
+    refreshWpsStatus();
+    qInfo().noquote() << "WPS 表单设置已更新";
 }
 
 void MainWindow::onStopWpsTunnel()

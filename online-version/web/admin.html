@@ -164,6 +164,16 @@
         </div>
       </header>
 
+      <!-- WPS 表单：命名 / 状态 / 定向场次 -->
+      <section class="panel" id="wpsPanel">
+        <div class="toolbar" style="flex-wrap: wrap">
+          <strong style="min-width: 72px">WPS 表单</strong>
+          <input id="wpsFormName" class="grow" style="min-width: 180px" placeholder="给这张表单起个名字，例如 线性代数·周三早八" />
+          <select id="wpsTargetSession" aria-label="定向场次" style="min-width: 200px"></select>
+          <button type="button" class="btn btn-primary btn-sm" id="btnWpsSave">保存</button>
+        </div>
+        <div id="wpsState" class="muted" style="margin-top: 8px">加载中…</div>
+      </section>
       <!-- 待归档签到（WPS 推送先进暂存池） -->
       <section class="panel" id="stagingPanel">
         <div class="toolbar">
@@ -480,6 +490,6 @@
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
 <script src="src/js/api.js?v=2.2.1"></script>
-  <script src="src/js/admin.js?v=2.2.3"></script>
+  <script src="src/js/admin.js?v=2.2.4"></script>
 </body>
 </html>

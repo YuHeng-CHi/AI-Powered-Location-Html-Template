@@ -232,6 +232,12 @@ HttpResponse handleWpsWebhook(const ApiContext &context, const HttpRequest &requ
 
     if (!bindCode.isEmpty()) {
         qInfo().noquote() << "wps webhook: 绑定校验回显 bind_code=" + bindCode;
+        {
+            QString bindError;
+            context.repository->setSetting(
+                QStringLiteral("wps.lastBindAt"),
+                QDateTime::currentDateTime().toString(Qt::ISODate), &bindError);
+        }
         // 只回这一个字段，避免平台做严格比对
         HttpResponse bindResponse;
         bindResponse.status = 200;
@@ -876,6 +882,77 @@ void registerCheckinRoutes(Router &router, ApiContext &context)
             return internalError(dbError);
         recordAudit(context, request, caller, QStringLiteral("client.delete"),
                     QStringLiteral("删除机器凭证 #%1").arg(QString::number(id)));
+        return jsonOk();
+    });
+
+    // ---------------- WPS 表单管理 ----------------
+    router.add(QStringLiteral("GET"), QStringLiteral("/api/admin/wps/status"),
+               [context](const HttpRequest &request) -> HttpResponse {
+        const ApiCaller caller = resolveCaller(context, request);
+        HttpResponse error;
+        if (!requireAdmin(caller, &error))
+            return error;
+
+        // 待归档数 + 最近推送时间
+        QVector<StagingRow> pending;
+        QString dbError;
+        context.repository->listStaging(300, true, &pending, &dbError);
+        QDateTime lastPush;
+        bool hasPush = false;
+        context.repository->latestStagingPush(&lastPush, &hasPush, &dbError);
+
+        const QString token = context.repository->setting(QStringLiteral("wps.webhookToken"));
+        const QString target = context.repository->setting(QStringLiteral("wps.sessionId"));
+
+        QJsonObject payload;
+        payload.insert(QStringLiteral("formName"),
+                       context.repository->setting(QStringLiteral("wps.formName"),
+                                                   QStringLiteral("WPS 签到表单")));
+        payload.insert(QStringLiteral("configured"), !token.isEmpty());
+        payload.insert(QStringLiteral("bound"), !context.repository->setting(
+                                                   QStringLiteral("wps.lastBindAt")).isEmpty());
+        payload.insert(QStringLiteral("lastBindAt"),
+                       context.repository->setting(QStringLiteral("wps.lastBindAt")));
+        payload.insert(QStringLiteral("lastPushAt"),
+                       hasPush ? lastPush.toString(Qt::ISODate) : QString());
+        payload.insert(QStringLiteral("pending"), pending.size());
+        payload.insert(QStringLiteral("targetSessionId"),
+                       target.isEmpty() ? 0 : target.toLongLong());
+        const int idleMinutes = context.staging ? context.staging->idleMinutes() : 30;
+        const qint64 targetId = target.isEmpty() ? 0 : target.toLongLong();
+        const bool idle = hasPush
+            && lastPush.secsTo(QDateTime::currentDateTime()) >= static_cast<qint64>(idleMinutes) * 60;
+        // Free：已经空闲到期，但还没有定向场次——保持未归属，等老师指定
+        payload.insert(QStringLiteral("idle"), idle && targetId <= 0);
+        payload.insert(QStringLiteral("idleMinutes"), idleMinutes);
+        return jsonOk(payload);
+    });
+
+    router.add(QStringLiteral("POST"), QStringLiteral("/api/admin/wps/config"),
+               [context](const HttpRequest &request) -> HttpResponse {
+        const ApiCaller caller = resolveCaller(context, request);
+        HttpResponse error;
+        if (!requireAdmin(caller, &error))
+            return error;
+        QJsonObject body;
+        if (!parseJsonObject(request, &body, &error))
+            return error;
+
+        QString dbError;
+        if (body.contains(QStringLiteral("formName"))) {
+            if (!context.repository->setSetting(QStringLiteral("wps.formName"),
+                                                body.value(QStringLiteral("formName")).toString().trimmed(),
+                                                &dbError))
+                return internalError(dbError);
+        }
+        if (body.contains(QStringLiteral("targetSessionId"))) {
+            const qint64 id = static_cast<qint64>(body.value(QStringLiteral("targetSessionId")).toDouble());
+            if (!context.repository->setSetting(QStringLiteral("wps.sessionId"),
+                                                id > 0 ? QString::number(id) : QString(), &dbError))
+                return internalError(dbError);
+        }
+        recordAudit(context, request, caller, QStringLiteral("wps.config"),
+                    QStringLiteral("更新 WPS 表单命名/定向"));
         return jsonOk();
     });
 

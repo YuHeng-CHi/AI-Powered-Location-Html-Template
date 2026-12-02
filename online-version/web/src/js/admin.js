@@ -28,6 +28,7 @@
     db: { tables: [], current: null, limit: 50, offset: 0, total: 0 },
     attendance: { sessionId: null, records: [], session: null, dirty: false },
     staging: [],
+    wps: null,
     logs: { lastSequence: 0, paused: false, entries: [], count: 0 },
     settings: {},
     loaded: {},
@@ -612,6 +613,65 @@
     select.value = target;
     await loadAttendance(target);
     await loadStaging();
+    await loadWpsStatus();
+  }
+
+  /* ---------------- WPS 表单：命名 / 状态 / 定向 ---------------- */
+  async function loadWpsStatus() {
+    const stateEl = $("wpsState");
+    if (!stateEl) return;
+    let data;
+    try {
+      data = await req("/api/admin/wps/status");
+    } catch (err) {
+      stateEl.textContent = "读取状态失败：" + (err.message || err);
+      return;
+    }
+    state.wps = data;
+    state.wps = data;
+    const nameInput = $("wpsFormName");
+    if (nameInput && document.activeElement !== nameInput) nameInput.value = data.formName || "";
+
+    const target = $("wpsTargetSession");
+    if (target) {
+      const sessions = state.sessions || [];
+      target.innerHTML = '<option value="0"' + (data.idle && !data.targetSessionId ? " selected" : "") +
+        '>Free · 待定向（不自动归档）</option>' +
+        sessions.map((s) =>
+          '<option value="' + esc(s.id) + '"' +
+          (String(s.id) === String(data.targetSessionId) ? " selected" : "") + ">" +
+          esc(s.date) + " · " + esc(s.course) + "</option>").join("");
+    }
+
+    const badges = [];
+    badges.push(data.configured ? '<span class="badge ok">令牌已配置</span>' : '<span class="badge warn">未配置令牌</span>');
+    badges.push(data.bound ? '<span class="badge ok">已绑定</span>' : '<span class="badge warn">未绑定</span>');
+    badges.push('<span class="badge">待归档 ' + (data.pending || 0) + " 条</span>");
+    if (data.lastPushAt) badges.push('<span class="badge">最近推送 ' + esc(data.lastPushAt.replace("T", " ").slice(5, 16)) + "</span>");
+    if (data.idle) badges.push('<span class="badge warn">Free · 待定向</span>');
+    else badges.push('<span class="badge">空闲 ' + (data.idleMinutes || 30) + " 分钟后待定向</span>");
+    stateEl.innerHTML = badges.join(" ");
+  }
+
+  async function saveWpsConfig() {
+    const formName = ($("wpsFormName") || {}).value || "";
+    const target = $("wpsTargetSession");
+    const targetSessionId = target ? Number(target.value || 0) : 0;
+    try {
+      await req("/api/admin/wps/config", {
+        method: "POST",
+        body: JSON.stringify({ formName: formName.trim(), targetSessionId: targetSessionId })
+      });
+      toast("WPS 表单设置已保存", "ok");
+      await loadWpsStatus();
+    } catch (err) {
+      toast("保存失败：" + (err.message || err), "err");
+    }
+  }
+
+  function bindWps() {
+    const save = $("btnWpsSave");
+    if (save) save.addEventListener("click", saveWpsConfig);
   }
 
   /* ---------------- 待归档签到（暂存池） ---------------- */
@@ -1416,6 +1476,7 @@
       Promise.resolve(loadAttendance(event.target.value)).catch((err) => toast(errorText(err), "err"));
     });
     bindStaging();
+    bindWps();
     $("btnAttLoad").addEventListener("click", () => {
       Promise.resolve(loadAttendanceSessions()).catch((err) => toast(errorText(err), "err"));
     });

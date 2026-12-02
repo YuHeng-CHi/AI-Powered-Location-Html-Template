@@ -46,6 +46,8 @@ private slots:
     void onStartWpsTunnel();
     void onStopWpsTunnel();
     void onCopyWpsUrl();
+    void refreshWpsStatus();
+    void onSaveWpsConfig();
     void onOpenAttendance(qint64 sessionId);
     void updateStatusBar();
 
@@ -105,6 +107,9 @@ private:
     QPushButton *m_wpsStart = nullptr;
     QPushButton *m_wpsStop = nullptr;
     QString m_wpsToken;
+    QLineEdit *m_wpsFormName = nullptr;
+    QComboBox *m_wpsTargetSession = nullptr;
+    QLabel *m_wpsInfo = nullptr;
 
     // 状态栏
     QLabel *m_statusService = nullptr;
