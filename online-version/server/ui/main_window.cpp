@@ -1056,7 +1056,7 @@ void MainWindow::onAdmitStaging(const StagingRow &row)
         {QStringLiteral("早退"), QStringLiteral("early")},
         {QStringLiteral("请假"), QStringLiteral("leave")},
         {QStringLiteral("特殊情况"), QStringLiteral("special")},
-        {QStringLiteral("缺席"), QStringLiteral("absent")},
+        {QStringLiteral("缺勤"), QStringLiteral("absent")},
     };
     for (const auto &item : statuses)
         statusBox->addItem(item.first, item.second);

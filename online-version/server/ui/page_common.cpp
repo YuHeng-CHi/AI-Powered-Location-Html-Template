@@ -11,7 +11,7 @@ namespace ov::ui::page {
 
 const QStringList &statusKeys()
 {
-    // 与后端/WPS 表单一致：已到 / 迟到 / 早退 / 请假 / 特殊情况 / 缺席
+    // 与后端/WPS 表单一致：已到 / 迟到 / 早退 / 请假 / 特殊情况 / 缺勤
     static const QStringList keys = {
         QStringLiteral("present"), QStringLiteral("late"), QStringLiteral("early"),
         QStringLiteral("leave"), QStringLiteral("special"), QStringLiteral("absent"),

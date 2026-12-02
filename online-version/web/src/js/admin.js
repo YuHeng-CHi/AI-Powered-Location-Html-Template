@@ -860,7 +860,7 @@
     const person = window.prompt("签到人信息（学号或姓名）", personDefault);
     if (!person || !person.trim()) return;
     const statusInput = window.prompt(
-      "状态：present=已到 / leave=请假 / special=特殊情况 / absent=缺席 / late=迟到 / early=早退",
+      "状态：present=已到 / leave=请假 / special=特殊情况 / absent=缺勤 / late=迟到 / early=早退",
       item.status || "present");
     if (!statusInput) return;
     const status = statusInput.trim();
