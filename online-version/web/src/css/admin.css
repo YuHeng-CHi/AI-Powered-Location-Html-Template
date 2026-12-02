@@ -688,7 +688,7 @@ input::placeholder, textarea::placeholder { color: #a9bccd; }
   * { animation: none !important; transition: none !important; }
 }
 
-/* ---------- 导航里的外链项（如「签到二维码」）---------- */
+/* ---------- 导航里的页面链接（WPS 表单签到）---------- */
 .adm-nav .nav-link {
   display: flex;
   align-items: center;

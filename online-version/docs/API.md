@@ -60,9 +60,6 @@
 
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
-| POST | `/api/admin/sessions/:id/checkin-pass` | 管理员：生成一次性签到口令 `{ttlSeconds}` → `{code, expiresAt}` |
-| GET | `/api/public/checkin-pass?s=&e=&k=` | 公开：校验签到口令，返回场次与剩余时间 |
-| POST | `/api/public/checkin-pass` | 公开：扫码签到 `{s,e,k,studentNo}`，与 `/api/checkin` 共用同一套策略 |
 | GET | `/api/auth/students` | 公开：返回**尚未绑定账号**的学生（注册页下拉用） |
 | GET | `/api/auth/me` | 当前用户（Bearer 或 `ov_session` Cookie 均可） |
 | POST | `/api/auth/logout` | 撤销 Token（幂等） |

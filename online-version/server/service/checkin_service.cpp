@@ -1,4 +1,4 @@
-#include "checkin_service.h"
+﻿#include "checkin_service.h"
 
 #include "auth/password.h"
 #include "core/logging.h"
@@ -276,43 +276,60 @@ checkin::Result CheckinService::submit(const checkin::Request &originalRequest,
     if (key.isEmpty())
         key = composeIdempotencyKey(request, session.id, student.id, occurredAt);
 
-    CheckinEventRow existing;
-    if (m_repository.checkinEventByIdempotencyKey(key, &existing, &error)) {
-        // ---- 碰撞检测 ----
-        // 幂等键是 SHA-256（全长 256 位），正常撞概率可忽略；
-        // 但一旦出现"同键不同人/不同场"，说明键派生逻辑或客户端伪造出了问题。
-        // 这种情况绝不能当成"重复签到"吞掉，必须换一个键继续写入并留痕。
-        const bool sameTarget =
-            existing.sessionId == session.id && existing.studentId == student.id;
-        if (sameTarget) {
-            result.outcome = checkin::Outcome::Duplicate;
-            result.reason = existing.reason;
-            result.message = QStringLiteral("这条签到已经处理过了");
-            result.event = existing;
-            result.session = session;
-            return result;
+    // ---- 2.1) 选一个可用的幂等键 ----
+    // 规则：
+    //   - 键不存在                → 用它
+    //   - 键存在且是本人已接受的记录 → 重复签到，直接返回
+    //   - 键存在但是"被拒绝"的记录  → 不能占用，换下一个候选键重试
+    //     （否则先被时间窗拒一次，之后开补录就永远补不进来）
+    //   - 键存在但属于别人/别场    → 视为碰撞，换下一个候选键
+    {
+        const QString baseKey = key;
+        bool decided = false;
+        for (int n = 0; n < 8 && !decided; ++n) {
+            const QString candidate =
+                n == 0 ? baseKey : baseKey + QStringLiteral("-r%1").arg(n);
+            CheckinEventRow found;
+            const bool exists =
+                m_repository.checkinEventByIdempotencyKey(candidate, &found, &error);
+            if (!exists) {
+                key = candidate;
+                decided = true;
+                break;
+            }
+
+            const bool sameTarget =
+                found.sessionId == session.id && found.studentId == student.id;
+            const bool wasRejected = found.result == QLatin1String("rejected");
+
+            if (sameTarget && !wasRejected) {
+                result.outcome = checkin::Outcome::Duplicate;
+                result.reason = found.reason;
+                result.message = QStringLiteral("这条签到已经处理过了");
+                result.event = found;
+                result.session = session;
+                return result;
+            }
+
+            if (!sameTarget) {
+                qWarning().noquote()
+                    << QStringLiteral("checkin: 幂等键碰撞（key=%1 现有=会话%2/学生%3 "
+                                      "新=会话%4/学生%5），改用候选键 %6")
+                           .arg(baseKey.left(12))
+                           .arg(found.sessionId)
+                           .arg(found.studentId)
+                           .arg(session.id)
+                           .arg(student.id)
+                           .arg(candidate);
+            }
+            key = candidate;
         }
-
-        const QString collisionKey = key + QStringLiteral("-c%1").arg(now.toMSecsSinceEpoch());
-        qWarning().noquote()
-            << QStringLiteral("checkin: 检测到幂等键碰撞（key=%1 现有=会话%2/学生%3 新=会话%4/学生%5），"
-                              "已改用 %6 继续处理")
-                   .arg(key.left(12))
-                   .arg(existing.sessionId)
-                   .arg(existing.studentId)
-                   .arg(session.id)
-                   .arg(student.id)
-                   .arg(collisionKey);
-        key = collisionKey;
-
-        QJsonObject collisionEvidence;
-        collisionEvidence.insert(QStringLiteral("collision"), true);
-        collisionEvidence.insert(QStringLiteral("collidedKey"), key.left(64));
-        collisionEvidence.insert(QStringLiteral("conflictSessionId"),
-                                 QJsonValue(existing.sessionId));
-        collisionEvidence.insert(QStringLiteral("conflictStudentId"),
-                                 QJsonValue(existing.studentId));
-        request.evidence.insert(QStringLiteral("collision"), collisionEvidence);
+        if (!decided) {
+            // 8 个候选都占着：退化成时间戳后缀，保证能写进去
+            key = baseKey + QStringLiteral("-x%1").arg(now.toMSecsSinceEpoch());
+            qWarning().noquote()
+                << QStringLiteral("checkin: 幂等键候选耗尽，改用 %1").arg(key.left(28));
+        }
     }
 
     // 事件骨架：无论接受与否都要落库（审计与申诉依据）

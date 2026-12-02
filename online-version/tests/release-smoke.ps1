@@ -307,23 +307,18 @@ try {
     Check '可通过 openid 绑定关系签到' ($byIdentity.ok -eq $true)
 
     Check '集成出箱记录了事件' ((Invoke-ApiJson '/api/admin/integrations/outbox' 'GET' $null $adminToken).total -ge 1)
-    # ---- 一次性签到口令 + 二维码 ----
-    $passInfo = Invoke-ApiJson ('/api/admin/sessions/' + $checkinSessionId + '/checkin-pass') 'POST' @{ ttlSeconds = 300 } $adminToken
-    Check '生成签到口令成功' ($passInfo.code.Length -eq 6 -and $passInfo.expiresAt -gt 0)
-    $passQuery = '?s=' + $passInfo.sessionId + '&e=' + $passInfo.expiresAt + '&k=' + $passInfo.code
-    $passCheck = Invoke-ApiJson ('/api/public/checkin-pass' + $passQuery)
-    Check '口令可校验并返回场次' ([bool]$passCheck.session -and $passCheck.expiresInSeconds -gt 0)
-    $passBody = @{ s = $passInfo.sessionId; e = $passInfo.expiresAt; k = $passInfo.code; studentNo = $roster[5].studentNo }
-    $passFirst = Invoke-ApiJson '/api/public/checkin-pass' 'POST' $passBody
-    Check '扫码签到成功' ($passFirst.ok -and -not $passFirst.duplicate)
-    $passAgain = Invoke-ApiJson '/api/public/checkin-pass' 'POST' $passBody
-    Check '扫码重复签到被去重' ($passAgain.duplicate -eq $true)
-    $badUrl = '/api/public/checkin-pass?s=' + $passInfo.sessionId + '&e=' + $passInfo.expiresAt + '&k=AAAAAA'
-    Check '错误口令被拒（403）' ((Get-StatusCode $badUrl) -eq 403)
-    $expiredUrl = '/api/public/checkin-pass?s=' + $passInfo.sessionId + '&e=1000000000&k=' + $passInfo.code
-    Check '过期口令被拒（410）' ((Get-StatusCode $expiredUrl) -eq 410)
-    Check '学生签到页可访问' ((Get-StatusCode '/checkin.html') -eq 200)
-    Check '二维码编码器已部署' ((Get-StatusCode '/src/js/qr.js') -eq 200)
+    # ---- WPS 表单签到导入（正式版功能）----
+    $wpsCsv = '学号,姓名,签到状态,备注' + [char]10 +
+              ($roster[9].studentNo + ',' + $roster[9].name + ',已到,') + [char]10 +
+              ($roster[10].studentNo + ',' + $roster[10].name + ',请假,感冒') + [char]10 +
+              ($roster[11].studentNo + ',' + $roster[11].name + ',迟到,公交')
+    $wpsBody = @{ kind = 'checkins'; sessionId = $checkinSessionId; csv = $wpsCsv; force = $true }
+    $wpsImported = Invoke-ApiJson '/api/integrations/wps/import' 'POST' $wpsBody $adminToken
+    Check 'WPS 表单导入 3 行全部落库' ($wpsImported.accepted -eq 3) ('accepted=' + $wpsImported.accepted)
+    Check '导入结果带回逐行明细' ($wpsImported.details.Count -eq 3)
+    $wpsAgain = Invoke-ApiJson '/api/integrations/wps/import' 'POST' $wpsBody $adminToken
+    Check 'WPS 表单重复导入全部去重' ($wpsAgain.duplicates -eq 3) ('dup=' + $wpsAgain.duplicates)
+    Check 'WPS 导入页可访问' ((Get-StatusCode '/wps-import.html') -eq 200)
     Check 'WPS 导出返回二维表' ((Invoke-ApiJson '/api/integrations/wps/export' 'GET' $null $adminToken).sheets.Count -eq 2)
 
     $identities = (Invoke-ApiJson '/api/admin/identities?channel=wechat' 'GET' $null $adminToken).identities | Where-Object { $_.externalId -eq 'smoke-openid-1' }
