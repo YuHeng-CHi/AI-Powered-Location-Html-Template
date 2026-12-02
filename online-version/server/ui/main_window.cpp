@@ -234,7 +234,8 @@ void MainWindow::buildUi(const AppSettings &settings)
     m_recordsTabs->addTab(m_attendancePage, QStringLiteral("考勤录入"));
     m_tabs->addTab(m_recordsTabs, QStringLiteral("签到记录"));
 
-    m_tabs->addTab(buildWpsPage(), QStringLiteral("WPS 表单"));
+    m_wpsPage = buildWpsPage();
+    m_tabs->addTab(m_wpsPage, QStringLiteral("WPS 表单"));
 
     m_studentsPage = new StudentsPage(m_tabs);
     m_tabs->addTab(m_studentsPage, QStringLiteral("学生"));
@@ -250,6 +251,10 @@ void MainWindow::buildUi(const AppSettings &settings)
     m_tabs->addTab(m_systemTabs, QStringLiteral("系统"));
 
 
+    connect(m_tabs, &QTabWidget::currentChanged, this, [this](int index) {
+        if (m_wpsPage && m_tabs->widget(index) == m_wpsPage)
+            refreshWpsForms();
+    });
     root->addWidget(m_tabs, 1);
     setCentralWidget(central);
 

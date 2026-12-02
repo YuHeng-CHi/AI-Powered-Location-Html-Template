@@ -622,6 +622,15 @@
   async function loadWpsForms() {
     const tbody = $("wpsFormRows");
     if (!tbody) return;
+    // 定向场次下拉依赖场次列表，没加载过就先拉一次
+    if (!state.sessions || !state.sessions.length) {
+      try {
+        const sessionsData = await req("/api/admin/sessions?limit=200&offset=0");
+        state.sessions = sessionsData.sessions || [];
+      } catch (err) {
+        state.sessions = [];
+      }
+    }
     let data;
     try {
       data = await req("/api/admin/wps/forms");
