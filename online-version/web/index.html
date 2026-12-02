@@ -228,9 +228,9 @@
        页面数据一律来自 /api/report，接口失败时显示错误提示而不是伪造数据。
        如确需离线演示，可临时解注释下一行。 -->
   <!-- <script src="src/js/data.js?v=2.2.1"></script> -->
-  <script src="src/js/charts.js?v=2.2.1"></script>
+  <!-- 图表/天空是全局函数库，保持经典脚本；页面逻辑走 ES Module -->
+  <script src="src/js/charts.js?v=2.8.0"></script>
   <script src="src/js/sky.js?v=2.7.0"></script>
-  <script src="src/js/api.js?v=2.4.0"></script>
-  <script src="src/js/app.js?v=2.6.1"></script>
+  <script type="module" src="src/js/entries/report.js?v=2.8.0"></script>
 </body>
 </html>
