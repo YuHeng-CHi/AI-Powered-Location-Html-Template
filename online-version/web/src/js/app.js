@@ -1,3 +1,5 @@
+import { esc } from "./core/dom.js";
+
 /* ============================================================
    app.js · 页面渲染与交互（深海蓝主题 · 手机优先 · 正式发布版）
    数据流：OV.api.report() → DATA → renderAll(data)
@@ -274,7 +276,7 @@ function populateSessionPicker(data, stats) {
   picker.innerHTML = data.sessions
     .slice()
     .reverse()
-    .map((s) => '<option value="' + s.id + '">' + s.date + " · " + s.course + "</option>")
+    .map((s) => '<option value="' + esc(s.id) + '">' + esc(s.date) + " · " + esc(s.course) + "</option>")
     .join("");
   const defaultId = current || String((data.latest && data.latest.session ? data.latest.session.id : data.sessions[data.sessions.length - 1].id));
   picker.value = defaultId;
@@ -579,7 +581,7 @@ function renderAlerts(data, stats) {
   cards.forEach((c) => {
     const el = document.createElement("div");
     el.className = `alert-card ${c.cls}`;
-    el.innerHTML = `<div class="a-title">${c.title}</div><div class="a-body">${c.body}</div>`;
+    el.innerHTML = `<div class="a-title">${esc(c.title)}</div><div class="a-body">${esc(c.body)}</div>`;
     box.appendChild(el);
   });
 }
