@@ -410,6 +410,8 @@ HttpResponse handleWpsWebhook(const ApiContext &context, const HttpRequest &requ
         return badRequest(stageError);
     }
 
+    bool archivedNow = false;
+    int archivedCount = 0;
     if (hasForm) {
         QString touchError;
         if (staged.id > 0)
@@ -417,11 +419,26 @@ HttpResponse handleWpsWebhook(const ApiContext &context, const HttpRequest &requ
         context.repository->touchWpsForm(boundForm.id,
                                          QDateTime::currentDateTime().toString(Qt::ISODate),
                                          QString(), &touchError);
+
+        // 表单已定向到场次：实时入库，学生打卡后立刻能在考勤里看到；
+        // 没定向（Free）才留在暂存池等人工归档。
+        if (boundForm.targetSessionId > 0 && staged.id > 0
+            && !staged.studentNo.trimmed().isEmpty()) {
+            QVector<qint64> ids{staged.id};
+            QString archiveError;
+            archivedCount = context.staging->archive(ids, boundForm.targetSessionId,
+                                                     QStringLiteral("wps-webhook"),
+                                                     request.peerAddress, &archiveError);
+            archivedNow = archivedCount > 0;
+            if (!archivedNow && !archiveError.isEmpty())
+                qWarning().noquote() << "wps webhook: 实时入库失败：" << archiveError;
+        }
     }
 
     QJsonObject payload;
     payload.insert(QStringLiteral("ok"), true);
     payload.insert(QStringLiteral("formRowId"), QJsonValue(hasForm ? boundForm.id : 0));
+    payload.insert(QStringLiteral("archived"), archivedNow);
     payload.insert(QStringLiteral("staged"), staged.outcome != QLatin1String("updated"));
     payload.insert(QStringLiteral("updated"), staged.outcome == QLatin1String("updated"));
     payload.insert(QStringLiteral("aid"), staged.aid);
