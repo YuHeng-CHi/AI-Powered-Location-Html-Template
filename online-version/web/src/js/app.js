@@ -176,6 +176,7 @@ function computeStats(data) {
   const totalEarly = sessions.reduce((s, x) => s + x.early, 0);
   const totalAbsent = sessions.reduce((s, x) => s + x.absent, 0);
   const totalLeave = sessions.reduce((s, x) => s + (x.leave || 0), 0);
+  const totalSpecial = sessions.reduce((s, x) => s + (x.special || 0), 0);
   // 没有任何场次时 totalSlots 为 0，直接相除会得到 NaN（页面显示 "NaN%"）
   const avgRate = totalSlots > 0 ? +(totalPresent / totalSlots * 100).toFixed(1) : 0;
 

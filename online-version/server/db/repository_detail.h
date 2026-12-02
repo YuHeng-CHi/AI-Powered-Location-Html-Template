@@ -106,7 +106,8 @@ inline const QStringList &validRoles()
 
 /// 场次查询的列顺序（readSession 依赖这个顺序，改动需同步）。
 inline const char *kSessionColumns =
-    "id, date, course, total, present, late, early, absent, leave_count, rate, avg_time, "
+    "id, date, course, total, present, late, early, absent, leave_count, special_count, "
+    "rate, avg_time, "
     "weekday, realtime, window_start, window_end, classroom_id";
 
 inline SessionRow readSession(const QSqlQuery &query)
@@ -121,13 +122,14 @@ inline SessionRow readSession(const QSqlQuery &query)
     row.early = query.value(6).toInt();
     row.absent = query.value(7).toInt();
     row.leave = query.value(8).toInt();
-    row.rate = rules::roundOne(query.value(9).toDouble());
-    row.avgTime = query.value(10).toString();
-    row.weekday = query.value(11).toInt();
-    row.realtime = query.value(12).toInt() != 0;
-    row.windowStart = query.value(13).toString();
-    row.windowEnd = query.value(14).toString();
-    row.classroomId = query.value(15).toLongLong();
+    row.special = query.value(9).toInt();
+    row.rate = rules::roundOne(query.value(10).toDouble());
+    row.avgTime = query.value(11).toString();
+    row.weekday = query.value(12).toInt();
+    row.realtime = query.value(13).toInt() != 0;
+    row.windowStart = query.value(14).toString();
+    row.windowEnd = query.value(15).toString();
+    row.classroomId = query.value(16).toLongLong();
     return row;
 }
 
