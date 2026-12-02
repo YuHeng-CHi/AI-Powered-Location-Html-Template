@@ -431,6 +431,8 @@ QWidget *MainWindow::buildWpsPage()
     layout->addWidget(formBox, 1);
 
     connect(addBtn, &QPushButton::clicked, this, &MainWindow::onAddWpsForm);
+    connect(m_wpsStart, &QPushButton::clicked, this, [this]() { startTunnel(false); });
+    connect(m_wpsStop, &QPushButton::clicked, this, &MainWindow::onStopWpsTunnel);
     connect(m_wpsTable, &QTableWidget::itemChanged, this, [this](QTableWidgetItem *item) {
         if (m_wpsPopulating || !item || item->column() != 1)
             return;
@@ -679,18 +681,40 @@ void MainWindow::startTunnel(bool forNewForm)
             onAddWpsForm();
         }
     });
+    connect(m_tunnel, &QProcess::errorOccurred, this, [this](QProcess::ProcessError error) {
+        Q_UNUSED(error);
+        notify(this, QStringLiteral("通道启动失败"),
+               QStringLiteral("%1\n\n请确认 cpolar 已安装且未被其他实例占用。")
+                   .arg(m_tunnel ? m_tunnel->errorString() : QString()));
+        if (m_wpsTunnelLabel) {
+            m_wpsTunnelLabel->setText(QStringLiteral("● 启动失败"));
+            m_wpsTunnelLabel->setStyleSheet(QStringLiteral("color:#b8402a;font-weight:600"));
+        }
+        if (m_wpsStart)
+            m_wpsStart->setEnabled(true);
+    });
     connect(m_tunnel, QOverload<int, QProcess::ExitStatus>::of(&QProcess::finished), this,
             [this](int, QProcess::ExitStatus) {
         if (m_wpsTunnelLabel) {
             m_wpsTunnelLabel->setText(QStringLiteral("● 未启动"));
             m_wpsTunnelLabel->setStyleSheet(QString());
         }
+        const bool neverReady = m_wpsBase.isEmpty();
         m_wpsBase.clear();
         m_wpsPendingCreate = false;
         if (m_wpsStart)
             m_wpsStart->setEnabled(true);
         if (m_wpsStop)
             m_wpsStop->setEnabled(false);
+        if (neverReady) {
+            const QString tail = m_tunnel ? m_tunnel->readAllStandardOutput() : QByteArray();
+            QString hint = QStringLiteral("cpolar 已退出，但没拿到公网地址。");
+            if (!tail.trimmed().isEmpty())
+                hint += QStringLiteral("\n\n输出：\n") + tail.right(400);
+            else
+                hint += QStringLiteral("\n\n常见原因：机器上已有 cpolar 实例在跑，先全部结束再试。");
+            notify(this, QStringLiteral("通道未就绪"), hint);
+        }
     });
 
     if (m_wpsTunnelLabel) {
