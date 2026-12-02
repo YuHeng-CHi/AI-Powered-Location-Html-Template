@@ -1,0 +1,301 @@
+{
+  "ok": true,
+  "base": "http://127.0.0.1:8142",
+  "startedAt": "2026-12-01T02:59:11.420Z",
+  "checks": {
+    "overview": {
+      "title": "总览 · 后台管理",
+      "overflowX": 0,
+      "scrollWidth": 1440,
+      "innerWidth": 1440,
+      "pageHeight": 900,
+      "visibleViews": [
+        "view-overview"
+      ],
+      "alertShown": false,
+      "alertText": "",
+      "toastText": "",
+      "rows": {
+        "students": 0,
+        "sessions": 0,
+        "users": 0,
+        "audit": 0,
+        "db": 0,
+        "att": 0,
+        "logs": 0
+      },
+      "stats": 5,
+      "navCount": 10,
+      "errors": []
+    },
+    "students": {
+      "title": "学生名单 · 后台管理",
+      "overflowX": -15,
+      "scrollWidth": 1425,
+      "innerWidth": 1440,
+      "pageHeight": 1319,
+      "visibleViews": [
+        "view-students"
+      ],
+      "alertShown": false,
+      "alertText": "",
+      "toastText": "",
+      "rows": {
+        "students": 28,
+        "sessions": 0,
+        "users": 0,
+        "audit": 0,
+        "db": 0,
+        "att": 0,
+        "logs": 0
+      },
+      "stats": 5,
+      "navCount": 10,
+      "errors": []
+    },
+    "sessions": {
+      "title": "考勤场次 · 后台管理",
+      "overflowX": -15,
+      "scrollWidth": 1425,
+      "innerWidth": 1440,
+      "pageHeight": 1053,
+      "visibleViews": [
+        "view-sessions"
+      ],
+      "alertShown": false,
+      "alertText": "",
+      "toastText": "",
+      "rows": {
+        "students": 28,
+        "sessions": 20,
+        "users": 0,
+        "audit": 0,
+        "db": 0,
+        "att": 0,
+        "logs": 0
+      },
+      "stats": 5,
+      "navCount": 10,
+      "errors": []
+    },
+    "attendance": {
+      "title": "考勤录入 · 后台管理",
+      "overflowX": 0,
+      "scrollWidth": 1440,
+      "innerWidth": 1440,
+      "pageHeight": 900,
+      "visibleViews": [
+        "view-attendance"
+      ],
+      "alertShown": false,
+      "alertText": "",
+      "toastText": "",
+      "rows": {
+        "students": 28,
+        "sessions": 20,
+        "users": 0,
+        "audit": 0,
+        "db": 0,
+        "att": 28,
+        "logs": 0
+      },
+      "stats": 5,
+      "navCount": 10,
+      "errors": []
+    },
+    "users": {
+      "title": "后台用户 · 后台管理",
+      "overflowX": 0,
+      "scrollWidth": 1440,
+      "innerWidth": 1440,
+      "pageHeight": 900,
+      "visibleViews": [
+        "view-users"
+      ],
+      "alertShown": false,
+      "alertText": "",
+      "toastText": "",
+      "rows": {
+        "students": 28,
+        "sessions": 20,
+        "users": 2,
+        "audit": 0,
+        "db": 0,
+        "att": 28,
+        "logs": 0
+      },
+      "stats": 5,
+      "navCount": 10,
+      "errors": []
+    },
+    "io": {
+      "title": "导入导出 · 后台管理",
+      "overflowX": -15,
+      "scrollWidth": 1425,
+      "innerWidth": 1440,
+      "pageHeight": 910,
+      "visibleViews": [
+        "view-io"
+      ],
+      "alertShown": false,
+      "alertText": "",
+      "toastText": "",
+      "rows": {
+        "students": 28,
+        "sessions": 20,
+        "users": 2,
+        "audit": 0,
+        "db": 0,
+        "att": 28,
+        "logs": 0
+      },
+      "stats": 5,
+      "navCount": 10,
+      "errors": []
+    },
+    "database": {
+      "title": "数据库 · 后台管理",
+      "overflowX": -15,
+      "scrollWidth": 1425,
+      "innerWidth": 1440,
+      "pageHeight": 1015,
+      "visibleViews": [
+        "view-database"
+      ],
+      "alertShown": false,
+      "alertText": "",
+      "toastText": "",
+      "rows": {
+        "students": 28,
+        "sessions": 20,
+        "users": 2,
+        "audit": 0,
+        "db": 1,
+        "att": 28,
+        "logs": 0
+      },
+      "stats": 5,
+      "navCount": 10,
+      "errors": []
+    },
+    "logs": {
+      "title": "运行日志 · 后台管理",
+      "overflowX": 0,
+      "scrollWidth": 1440,
+      "innerWidth": 1440,
+      "pageHeight": 900,
+      "visibleViews": [
+        "view-logs"
+      ],
+      "alertShown": false,
+      "alertText": "",
+      "toastText": "",
+      "rows": {
+        "students": 28,
+        "sessions": 20,
+        "users": 2,
+        "audit": 0,
+        "db": 1,
+        "att": 28,
+        "logs": 26
+      },
+      "stats": 5,
+      "navCount": 10,
+      "errors": []
+    },
+    "audit": {
+      "title": "操作审计 · 后台管理",
+      "overflowX": 0,
+      "scrollWidth": 1440,
+      "innerWidth": 1440,
+      "pageHeight": 900,
+      "visibleViews": [
+        "view-audit"
+      ],
+      "alertShown": false,
+      "alertText": "",
+      "toastText": "",
+      "rows": {
+        "students": 28,
+        "sessions": 20,
+        "users": 2,
+        "audit": 16,
+        "db": 1,
+        "att": 28,
+        "logs": 26
+      },
+      "stats": 5,
+      "navCount": 10,
+      "errors": []
+    },
+    "settings": {
+      "title": "系统设置 · 后台管理",
+      "overflowX": 0,
+      "scrollWidth": 1440,
+      "innerWidth": 1440,
+      "pageHeight": 900,
+      "visibleViews": [
+        "view-settings"
+      ],
+      "alertShown": false,
+      "alertText": "",
+      "toastText": "",
+      "rows": {
+        "students": 28,
+        "sessions": 20,
+        "users": 2,
+        "audit": 16,
+        "db": 1,
+        "att": 28,
+        "logs": 26
+      },
+      "stats": 5,
+      "navCount": 10,
+      "errors": []
+    },
+    "mobile": {
+      "title": "总览 · 后台管理",
+      "overflowX": 0,
+      "scrollWidth": 390,
+      "innerWidth": 390,
+      "pageHeight": 1411,
+      "visibleViews": [
+        "view-overview"
+      ],
+      "alertShown": false,
+      "alertText": "",
+      "toastText": "",
+      "rows": {
+        "students": 0,
+        "sessions": 0,
+        "users": 0,
+        "audit": 0,
+        "db": 0,
+        "att": 0,
+        "logs": 0
+      },
+      "stats": 5,
+      "navCount": 10,
+      "errors": []
+    }
+  },
+  "shots": {
+    "login": "D:\\AAA_Datas\\Projects\\AI-Powered-Location-Html-Template\\online-version\\tests\\screenshots\\admin\\login.png",
+    "overview": "D:\\AAA_Datas\\Projects\\AI-Powered-Location-Html-Template\\online-version\\tests\\screenshots\\admin\\admin-overview.png",
+    "students": "D:\\AAA_Datas\\Projects\\AI-Powered-Location-Html-Template\\online-version\\tests\\screenshots\\admin\\admin-students.png",
+    "sessions": "D:\\AAA_Datas\\Projects\\AI-Powered-Location-Html-Template\\online-version\\tests\\screenshots\\admin\\admin-sessions.png",
+    "attendance": "D:\\AAA_Datas\\Projects\\AI-Powered-Location-Html-Template\\online-version\\tests\\screenshots\\admin\\admin-attendance.png",
+    "users": "D:\\AAA_Datas\\Projects\\AI-Powered-Location-Html-Template\\online-version\\tests\\screenshots\\admin\\admin-users.png",
+    "io": "D:\\AAA_Datas\\Projects\\AI-Powered-Location-Html-Template\\online-version\\tests\\screenshots\\admin\\admin-io.png",
+    "database": "D:\\AAA_Datas\\Projects\\AI-Powered-Location-Html-Template\\online-version\\tests\\screenshots\\admin\\admin-database.png",
+    "logs": "D:\\AAA_Datas\\Projects\\AI-Powered-Location-Html-Template\\online-version\\tests\\screenshots\\admin\\admin-logs.png",
+    "audit": "D:\\AAA_Datas\\Projects\\AI-Powered-Location-Html-Template\\online-version\\tests\\screenshots\\admin\\admin-audit.png",
+    "settings": "D:\\AAA_Datas\\Projects\\AI-Powered-Location-Html-Template\\online-version\\tests\\screenshots\\admin\\admin-settings.png",
+    "mobile": "D:\\AAA_Datas\\Projects\\AI-Powered-Location-Html-Template\\online-version\\tests\\screenshots\\admin\\admin-mobile.png"
+  },
+  "errors": [],
+  "injected": {
+    "username": "admin",
+    "role": "admin"
+  }
+}

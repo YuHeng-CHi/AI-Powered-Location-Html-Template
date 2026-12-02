@@ -41,6 +41,19 @@ QString HttpRequest::queryValue(const QString &name, const QString &defaultValue
     return it == query.constEnd() ? defaultValue : it.value();
 }
 
+QString HttpRequest::pathParam(const QString &name, const QString &defaultValue) const
+{
+    const auto it = pathParams.constFind(name);
+    return it == pathParams.constEnd() ? defaultValue : it.value();
+}
+
+qint64 HttpRequest::pathParamInt(const QString &name, qint64 fallback) const
+{
+    bool ok = false;
+    const qint64 value = pathParam(name).toLongLong(&ok);
+    return ok ? value : fallback;
+}
+
 void HttpResponse::setHeader(const QString &name, const QString &value)
 {
     for (auto &pair : headers) {

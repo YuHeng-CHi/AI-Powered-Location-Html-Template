@@ -1,0 +1,257 @@
+#include "data_pages.h"
+#include "page_common.h"
+
+#include "dialogs.h"
+#include "theme.h"
+
+#include <QComboBox>
+#include <QDate>
+#include <QFileDialog>
+#include <QHBoxLayout>
+#include <QHeaderView>
+#include <QJsonArray>
+#include <QJsonObject>
+#include <QLabel>
+#include <QLineEdit>
+#include <QPushButton>
+#include <QSaveFile>
+#include <QTableWidget>
+#include <QVBoxLayout>
+
+// 本文件：后台用户页（UsersPage）
+using namespace ov::ui::page;
+
+namespace ov::ui {
+// ============================================================
+// 后台用户
+// ============================================================
+
+UsersPage::UsersPage(QWidget *parent)
+    : QWidget(parent)
+{
+    auto *layout = new QVBoxLayout(this);
+    layout->setContentsMargins(14, 14, 14, 14);
+    layout->setSpacing(10);
+
+    auto *toolbar = new QHBoxLayout;
+    toolbar->setSpacing(8);
+    auto *addBtn = new QPushButton(QStringLiteral("新增用户"), this);
+    addBtn->setObjectName(QStringLiteral("primary"));
+    auto *editBtn = new QPushButton(QStringLiteral("编辑"), this);
+    auto *pwdBtn = new QPushButton(QStringLiteral("重置密码"), this);
+    auto *deleteBtn = new QPushButton(QStringLiteral("删除"), this);
+    deleteBtn->setObjectName(QStringLiteral("danger"));
+    for (QPushButton *button : {addBtn, editBtn, pwdBtn, deleteBtn})
+        toolbar->addWidget(button);
+    toolbar->addStretch(1);
+    layout->addLayout(toolbar);
+
+    m_table = new QTableWidget(this);
+    prepareTable(m_table, {QStringLiteral("用户名"), QStringLiteral("显示名"), QStringLiteral("角色"),
+                           QStringLiteral("创建时间"), QStringLiteral("最后登录")});
+    layout->addWidget(m_table, 1);
+
+    m_info = new QLabel(this);
+    m_info->setObjectName(QStringLiteral("hint"));
+    layout->addWidget(m_info);
+
+    connect(addBtn, &QPushButton::clicked, this, &UsersPage::onAdd);
+    connect(editBtn, &QPushButton::clicked, this, &UsersPage::onEdit);
+    connect(pwdBtn, &QPushButton::clicked, this, &UsersPage::onResetPassword);
+    connect(deleteBtn, &QPushButton::clicked, this, &UsersPage::onDelete);
+    connect(m_table, &QTableWidget::doubleClicked, this, &UsersPage::onEdit);
+}
+
+void UsersPage::setRepository(Repository *repository)
+{
+    m_repository = repository;
+    refresh();
+}
+
+void UsersPage::refresh()
+{
+    m_rows.clear();
+    m_table->setRowCount(0);
+    if (!m_repository) {
+        m_info->setText(QStringLiteral("数据库未打开"));
+        return;
+    }
+
+    QString error;
+    if (!m_repository->listUsers(&m_rows, &error)) {
+        m_info->setText(QStringLiteral("读取失败：") + error);
+        return;
+    }
+
+    m_table->setRowCount(m_rows.size());
+    for (int i = 0; i < m_rows.size(); ++i) {
+        const UserRow &row = m_rows.at(i);
+        m_table->setItem(i, 0, makeItem(row.username));
+        m_table->setItem(i, 1, makeItem(row.displayName));
+        m_table->setItem(i, 2, makeItem(row.role));
+        m_table->setItem(i, 3, makeItem(row.createdAt));
+        m_table->setItem(i, 4, makeItem(row.lastLoginAt.isEmpty() ? QStringLiteral("—")
+                                                                 : row.lastLoginAt));
+    }
+    m_table->resizeColumnsToContents();
+    m_info->setText(QStringLiteral("共 %1 个账号 · 双击行可编辑").arg(m_rows.size()));
+}
+
+qint64 UsersPage::selectedId() const
+{
+    const int index = m_table->currentRow();
+    if (index < 0 || index >= m_rows.size())
+        return 0;
+    return m_rows.at(index).id;
+}
+
+void UsersPage::onAdd()
+{
+    if (!m_repository)
+        return;
+    FormDialog dialog(QStringLiteral("新增用户"),
+                      QStringLiteral("密码至少 8 位；创建后请告知使用者并尽快自行修改"), {
+                          {QStringLiteral("username"), QStringLiteral("用户名"), QString(),
+                           QStringLiteral("例如 teacher2")},
+                          {QStringLiteral("displayName"), QStringLiteral("显示名"), QString(),
+                           QStringLiteral("例如 王老师")},
+                          {QStringLiteral("role"), QStringLiteral("角色"),
+                           QStringLiteral("teacher"), QString(),
+                           {QStringLiteral("admin"), QStringLiteral("teacher"),
+                            QStringLiteral("student")}},
+                          {QStringLiteral("password"), QStringLiteral("初始密码"), QString(),
+                           QStringLiteral("至少 8 位"), {}, true},
+                      }, this);
+
+    while (dialog.exec() == QDialog::Accepted) {
+        UserRow row;
+        row.username = dialog.value(QStringLiteral("username")).trimmed();
+        row.displayName = dialog.value(QStringLiteral("displayName")).trimmed();
+        row.role = dialog.value(QStringLiteral("role"));
+        const QString password = dialog.value(QStringLiteral("password"));
+        if (password.size() < 8) {
+            dialog.setError(QStringLiteral("密码至少 8 位"));
+            continue;
+        }
+        QString error;
+        qint64 newId = 0;
+        if (!m_repository->createUser(row, password, &newId, &error)) {
+            dialog.setError(error);
+            continue;
+        }
+        refresh();
+        return;
+    }
+}
+
+void UsersPage::onEdit()
+{
+    if (!m_repository)
+        return;
+    const int index = m_table->currentRow();
+    if (index < 0 || index >= m_rows.size())
+        return;
+    UserRow row = m_rows.at(index);
+
+    FormDialog dialog(QStringLiteral("编辑用户"), QStringLiteral("用户名不可修改"), {
+                          {QStringLiteral("username"), QStringLiteral("用户名"), row.username,
+                           QString(), {}, false, true},
+                          {QStringLiteral("displayName"), QStringLiteral("显示名"), row.displayName,
+                           QString()},
+                          {QStringLiteral("role"), QStringLiteral("角色"), row.role, QString(),
+                           {QStringLiteral("admin"), QStringLiteral("teacher"),
+                            QStringLiteral("student")}},
+                      }, this);
+
+    while (dialog.exec() == QDialog::Accepted) {
+        const QString role = dialog.value(QStringLiteral("role"));
+        row.displayName = dialog.value(QStringLiteral("displayName")).trimmed();
+
+        QString error;
+        if (row.role == QLatin1String("admin") && role != QLatin1String("admin")) {
+            if (m_repository->countRole(QStringLiteral("admin"), &error) <= 1) {
+                dialog.setError(QStringLiteral("至少需要保留一个管理员账号"));
+                continue;
+            }
+        }
+        row.role = role;
+        if (!m_repository->updateUser(row, &error)) {
+            dialog.setError(error);
+            continue;
+        }
+        refresh();
+        return;
+    }
+}
+
+void UsersPage::onResetPassword()
+{
+    if (!m_repository)
+        return;
+    const int index = m_table->currentRow();
+    if (index < 0 || index >= m_rows.size())
+        return;
+    const UserRow row = m_rows.at(index);
+
+    FormDialog dialog(QStringLiteral("重置密码"),
+                      QStringLiteral("为「%1」设置新密码，保存后该账号所有登录凭证立即失效")
+                          .arg(row.username), {
+                          {QStringLiteral("password"), QStringLiteral("新密码"), QString(),
+                           QStringLiteral("至少 8 位"), {}, true},
+                          {QStringLiteral("confirm"), QStringLiteral("确认新密码"), QString(),
+                           QString(), {}, true},
+                      }, this);
+
+    while (dialog.exec() == QDialog::Accepted) {
+        const QString password = dialog.value(QStringLiteral("password"));
+        if (password.size() < 8) {
+            dialog.setError(QStringLiteral("密码至少 8 位"));
+            continue;
+        }
+        if (password != dialog.value(QStringLiteral("confirm"))) {
+            dialog.setError(QStringLiteral("两次输入的密码不一致"));
+            continue;
+        }
+        QString error;
+        if (!m_repository->setUserPassword(row.id, password, &error)) {
+            dialog.setError(error);
+            continue;
+        }
+        refresh();
+        notify(this, QStringLiteral("已重置"),
+               QStringLiteral("「%1」的密码已更新").arg(row.username));
+        return;
+    }
+}
+
+void UsersPage::onDelete()
+{
+    if (!m_repository)
+        return;
+    const int index = m_table->currentRow();
+    if (index < 0 || index >= m_rows.size())
+        return;
+    const UserRow row = m_rows.at(index);
+
+    if (row.id == m_currentUserId) {
+        notify(this, QStringLiteral("无法删除"), QStringLiteral("不能删除当前登录的账号"));
+        return;
+    }
+    if (!confirm(this, QStringLiteral("删除用户"),
+                 QStringLiteral("确定删除账号「%1」吗？该账号将无法再登录。").arg(row.username)))
+        return;
+
+    QString error;
+    if (row.role == QLatin1String("admin")
+        && m_repository->countRole(QStringLiteral("admin"), &error) <= 1) {
+        notify(this, QStringLiteral("无法删除"), QStringLiteral("至少需要保留一个管理员账号"));
+        return;
+    }
+    if (!m_repository->deleteUser(row.id, &error)) {
+        notify(this, QStringLiteral("删除失败"), error);
+        return;
+    }
+    refresh();
+}
+
+} // namespace ov::ui

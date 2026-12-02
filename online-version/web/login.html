@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <meta name="theme-color" content="#1667c2" />
-  <meta name="description" content="课堂签到小助手 · 联网版登录页：登录后查看签到汇总、出勤趋势与座位接龙。" />
+  <meta name="description" content="课堂签到小助手 · 登录页：登录后查看签到汇总、出勤趋势与座位接龙。" />
   <title>课堂签到小助手 · 登录</title>
   <link rel="stylesheet" href="src/css/style.css" />
   <link rel="stylesheet" href="src/css/building.css" />
@@ -73,10 +73,12 @@
             签到汇总、出勤趋势、座位接龙<br />
             一个页面看完这学期的课堂状态。
           </p>
+          <!-- 正式发布版：原先的演示指标（28 名同学 / 30 场 / 89.3%）已下线，
+               数据一律以登录后的服务端报告为准，避免与真实班级不符。 -->
           <div class="auth-metrics">
-            <div class="auth-metric"><b>28</b><span>名同学</span></div>
-            <div class="auth-metric"><b>30</b><span>场签到</span></div>
-            <div class="auth-metric"><b>89.3%</b><span>最新出勤率</span></div>
+            <div class="auth-metric"><b>实时</b><span>服务端同步</span></div>
+            <div class="auth-metric"><b>可导出</b><span>CSV 报表</span></div>
+            <div class="auth-metric"><b>多端</b><span>PC / 手机</span></div>
           </div>
           <p class="auth-brand-note">
             <span class="online-dot" aria-hidden="true"></span>
@@ -98,7 +100,7 @@
               </svg>
             </span>
             <h2 class="auth-card-title" id="loginTitle">登录课堂签到小助手</h2>
-            <p class="auth-card-sub">早八线代班 · 王老师 · 联网版</p>
+            <p class="auth-card-sub">教师与管理员入口</p>
           </div>
 
           <form id="loginForm" novalidate>
@@ -155,7 +157,7 @@
                 <input type="checkbox" id="remember" name="remember" />
                 <span>记住我 <em>7 天内免登录</em></span>
               </label>
-              <span class="auth-hint">演示环境</span>
+              <span class="auth-hint">校园服务器</span>
             </div>
 
             <p class="ov-field-err auth-error" id="loginError" role="alert" aria-live="polite"></p>
@@ -166,6 +168,10 @@
             </button>
           </form>
 
+          <!-- 正式发布版：演示账号一键填入入口已隐藏。
+               账号由管理员在 /admin.html「后台用户」中创建与分发。
+               如需临时排查，可解注释下面这段（会暴露默认口令，请勿在生产环境启用）。
+
           <div class="auth-demo">
             <p class="auth-demo-title">
               <span class="online-dot" aria-hidden="true"></span>
@@ -173,27 +179,27 @@
             </p>
             <div class="auth-demo-list">
               <button type="button" class="auth-demo-item" data-user="teacher" data-pass="Class@2026">
-                <span class="auth-demo-role">教师</span>
-                <b>teacher</b>
+                <span class="auth-demo-role">教师</span><b>teacher</b>
                 <span class="auth-demo-pass">/ Class@2026</span>
                 <span class="auth-demo-fill">填入</span>
               </button>
               <button type="button" class="auth-demo-item" data-user="admin" data-pass="Admin@2026">
-                <span class="auth-demo-role">管理员</span>
-                <b>admin</b>
+                <span class="auth-demo-role">管理员</span><b>admin</b>
                 <span class="auth-demo-pass">/ Admin@2026</span>
                 <span class="auth-demo-fill">填入</span>
               </button>
             </div>
           </div>
 
-          <p class="auth-card-foot">联网版 v1.0.0 · 数据仅存于校园服务器</p>
+          -->
+
+          <p class="auth-card-foot">正式发布版 v2.0.0 · 数据仅存于校园服务器</p>
         </section>
       </div>
     </main>
 
     <footer class="auth-footer">
-      <p>课堂签到小助手 · 联网版 · 数据不出校园</p>
+      <p>课堂签到小助手 · 正式发布版 · 数据不出校园</p>
       <p class="auth-footer-dim">背景随天气与时段变化 · 愿你早八不迟到</p>
     </footer>
   </div>

@@ -1,0 +1,35 @@
+#pragma once
+
+// ============================================================
+// 桌面控制台各页共用的表格/状态工具。
+// 抽出来是为了让 page_*.cpp 每个文件只关心自己那一屏的业务。
+// ============================================================
+
+#include "domain/models.h"
+
+#include <QString>
+#include <QStringList>
+#include <QVector>
+
+class QTableWidget;
+class QTableWidgetItem;
+
+namespace ov::ui::page {
+
+/// 五态的中文标签（与签到状态一一对应）。
+const QStringList &statusLabels();
+const QStringList &statusKeys();
+/// 状态 → 下拉框索引。
+int statusIndex(const QString &status);
+
+/// 统一表格外观 + 表头。
+void prepareTable(QTableWidget *table, const QStringList &headers);
+QTableWidgetItem *makeItem(const QString &text, int alignment = Qt::AlignLeft | Qt::AlignVCenter);
+
+/// 读取 CSV 文件（UTF-8）；失败时给出中文原因。
+bool readCsvFile(const QString &path, QVector<QStringList> *rows, QString *errorMessage);
+/// 在表头里找第一个命中的别名列，找不到返回 -1。
+int findColumn(const QStringList &header, const QStringList &aliases);
+QString cell(const QStringList &row, int index);
+
+} // namespace ov::ui::page

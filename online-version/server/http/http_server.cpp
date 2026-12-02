@@ -1,5 +1,7 @@
 #include "http_server.h"
 
+#include "core/runtime.h"
+
 #include <QAbstractSocket>
 #include <QByteArray>
 #include <QDateTime>
@@ -599,6 +601,7 @@ private:
         qInfo().noquote() << QStringLiteral("%1 %2 %3 -> %4 (%5 ms)")
                                  .arg(ip, method, path)
                                  .arg(QString::number(status), QString::number(elapsedMs));
+        ov::ServerRuntime::instance().recordRequest(status);
     }
 
     void onSocketClosed()

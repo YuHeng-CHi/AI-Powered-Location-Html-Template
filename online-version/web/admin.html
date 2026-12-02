@@ -1,0 +1,467 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="robots" content="noindex, nofollow" />
+  <title>后台管理 · 课堂签到小助手</title>
+  <link rel="stylesheet" href="src/css/admin.css" />
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect x='2' y='2' width='12' height='12' rx='4' fill='%232a9d8f'/%3E%3C/svg%3E" />
+</head>
+<body>
+
+<div class="adm-shell">
+  <!-- ================= 侧栏 ================= -->
+  <aside class="adm-side">
+    <div class="adm-brand">
+      <span class="mark" aria-hidden="true">🛠</span>
+      <div>
+        <b>后台管理控制台</b>
+        <small>课堂签到小助手 · 正式发布版</small>
+      </div>
+    </div>
+
+    <nav class="adm-nav" id="nav" aria-label="后台导航">
+      <div class="nav-group">数据</div>
+      <button type="button" data-view="overview" class="active"><span class="ic">📊</span>总览</button>
+      <button type="button" data-view="students"><span class="ic">👥</span>学生名单<span class="count" id="navStudents">—</span></button>
+      <button type="button" data-view="sessions"><span class="ic">📅</span>考勤场次<span class="count" id="navSessions">—</span></button>
+      <button type="button" data-view="attendance"><span class="ic">✅</span>考勤录入</button>
+
+      <div class="nav-group">系统</div>
+      <button type="button" data-view="users"><span class="ic">🔑</span>后台用户<span class="count" id="navUsers">—</span></button>
+      <button type="button" data-view="io"><span class="ic">⇅</span>导入导出</button>
+      <button type="button" data-view="database"><span class="ic">🗄</span>数据库</button>
+      <button type="button" data-view="logs"><span class="ic">📜</span>运行日志</button>
+      <button type="button" data-view="audit"><span class="ic">🧾</span>操作审计</button>
+      <button type="button" data-view="settings"><span class="ic">⚙️</span>系统设置</button>
+    </nav>
+
+    <div class="adm-user">
+      <span class="avatar" id="userAvatar" aria-hidden="true">·</span>
+      <div class="who">
+        <b id="userName">加载中…</b>
+        <small id="userRole">管理员</small>
+      </div>
+      <button type="button" class="btn btn-ghost btn-sm" id="btnLogout">退出</button>
+    </div>
+  </aside>
+
+  <!-- ================= 主区域 ================= -->
+  <main class="adm-main">
+    <div class="alert" id="globalAlert" role="alert" aria-live="polite"></div>
+
+    <!-- ---------- 总览 ---------- -->
+    <section id="view-overview">
+      <header class="adm-head">
+        <div>
+          <h1>总览</h1>
+          <p id="ovSubtitle">服务状态与数据概况</p>
+        </div>
+        <div class="actions">
+          <button type="button" class="btn btn-ghost" id="btnOvRefresh">刷新</button>
+          <a class="btn btn-sky" href="index.html" target="_blank" rel="noopener">查看前台报告</a>
+        </div>
+      </header>
+
+      <div class="stat-grid" id="ovStats"></div>
+
+      <div class="row">
+        <section class="panel">
+          <h2><span class="deco gold"></span>最近一场签到<small>LATEST</small></h2>
+          <div class="kv" id="ovLatest"></div>
+        </section>
+        <section class="panel">
+          <h2><span class="deco blue"></span>服务运行状态<small>SERVICE</small></h2>
+          <div class="kv" id="ovService"></div>
+        </section>
+      </div>
+
+      <section class="panel">
+        <h2><span class="deco"></span>快捷操作<small>ACTIONS</small></h2>
+        <div class="toolbar" style="margin-bottom: 0">
+          <button type="button" class="btn btn-primary" data-jump="students" data-action="new">新增学生</button>
+          <button type="button" class="btn btn-sky" data-jump="sessions" data-action="new">新建场次</button>
+          <button type="button" class="btn btn-gold" data-jump="attendance">考勤录入</button>
+          <button type="button" class="btn btn-ghost" data-jump="io">导入导出</button>
+          <button type="button" class="btn btn-ghost" id="btnOvBackup">备份数据库</button>
+        </div>
+      </section>
+    </section>
+
+    <!-- ---------- 学生 ---------- -->
+    <section id="view-students" class="hidden">
+      <header class="adm-head">
+        <div>
+          <h1>学生名单</h1>
+          <p>增删改查学生，删除会同时清理其考勤与座位记录</p>
+        </div>
+        <div class="actions">
+          <button type="button" class="btn btn-primary" id="btnNewStudent">新增学生</button>
+        </div>
+      </header>
+
+      <section class="panel">
+        <div class="toolbar">
+          <input type="search" id="studentSearch" class="grow" placeholder="按姓名或学号搜索…" />
+          <button type="button" class="btn btn-ghost" id="btnStudentSearch">搜索</button>
+          <button type="button" class="btn btn-ghost" id="btnStudentReset">重置</button>
+        </div>
+        <div class="table-wrap">
+          <table class="grid">
+            <thead>
+              <tr><th>学号</th><th>姓名</th><th class="actions">操作</th></tr>
+            </thead>
+            <tbody id="studentRows"></tbody>
+          </table>
+        </div>
+        <div class="pager"><span class="muted" id="studentCount">—</span></div>
+      </section>
+    </section>
+
+    <!-- ---------- 场次 ---------- -->
+    <section id="view-sessions" class="hidden">
+      <header class="adm-head">
+        <div>
+          <h1>考勤场次</h1>
+          <p>新建场次时按当前名单默认全勤，随后在「考勤录入」中逐人调整</p>
+        </div>
+        <div class="actions">
+          <button type="button" class="btn btn-primary" id="btnNewSession">新建场次</button>
+          <button type="button" class="btn btn-ghost" id="btnSessionRefresh">刷新</button>
+        </div>
+      </header>
+
+      <section class="panel">
+        <div class="table-wrap">
+          <table class="grid">
+            <thead>
+              <tr>
+                <th>日期</th><th>课程</th><th class="num">应到</th><th class="num">实到</th>
+                <th class="num">迟到</th><th class="num">请假</th><th class="num">出勤率</th>
+                <th class="actions">操作</th>
+              </tr>
+            </thead>
+            <tbody id="sessionRows"></tbody>
+          </table>
+        </div>
+        <div class="pager">
+          <span class="muted" id="sessionCount">—</span>
+          <span class="grow"></span>
+          <button type="button" class="btn btn-ghost btn-sm" id="btnSessionPrev">上一页</button>
+          <button type="button" class="btn btn-ghost btn-sm" id="btnSessionNext">下一页</button>
+        </div>
+      </section>
+    </section>
+
+    <!-- ---------- 考勤录入 ---------- -->
+    <section id="view-attendance" class="hidden">
+      <header class="adm-head">
+        <div>
+          <h1>考勤录入</h1>
+          <p>选择场次后逐人标记，保存后场次统计会自动重算</p>
+        </div>
+        <div class="actions">
+          <button type="button" class="btn btn-ghost" id="btnAttLoad">载入</button>
+          <button type="button" class="btn btn-primary" id="btnAttSave" disabled>保存考勤</button>
+        </div>
+      </header>
+
+      <section class="panel">
+        <div class="toolbar">
+          <select id="attSessionSelect" class="grow" aria-label="选择场次">
+            <option value="">加载场次中…</option>
+          </select>
+          <button type="button" class="btn btn-ghost btn-sm" data-mark="present">全部到场</button>
+          <button type="button" class="btn btn-ghost btn-sm" data-mark="absent">全部缺勤</button>
+          <button type="button" class="btn btn-ghost btn-sm" data-mark="leave">全部请假</button>
+        </div>
+        <div id="attMeta" class="muted" style="margin-bottom: 12px"></div>
+        <div class="att-grid" id="attGrid"></div>
+      </section>
+    </section>
+
+    <!-- ---------- 用户 ---------- -->
+    <section id="view-users" class="hidden">
+      <header class="adm-head">
+        <div>
+          <h1>后台用户</h1>
+          <p>管理员可管理全部账号；重置密码会强制该账号重新登录</p>
+        </div>
+        <div class="actions">
+          <button type="button" class="btn btn-primary" id="btnNewUser">新增用户</button>
+        </div>
+      </header>
+
+      <section class="panel">
+        <div class="table-wrap">
+          <table class="grid">
+            <thead>
+              <tr>
+                <th>用户名</th><th>显示名</th><th>角色</th><th>创建时间</th>
+                <th>最后登录</th><th class="actions">操作</th>
+              </tr>
+            </thead>
+            <tbody id="userRows"></tbody>
+          </table>
+        </div>
+        <div class="pager"><span class="muted" id="userCount">—</span></div>
+      </section>
+    </section>
+
+    <!-- ---------- 导入导出 ---------- -->
+    <section id="view-io" class="hidden">
+      <header class="adm-head">
+        <div>
+          <h1>导入导出</h1>
+          <p>所有数据都经由服务端读写，浏览器只负责发送与下载</p>
+        </div>
+      </header>
+
+      <div class="row">
+        <section class="panel">
+          <h2><span class="deco"></span>导出数据<small>EXPORT</small></h2>
+          <p class="muted">CSV 使用 UTF-8 BOM 编码，Excel 双击可直接打开。</p>
+          <div class="toolbar" style="flex-direction: column; align-items: stretch">
+            <a class="btn btn-ghost" href="/api/export/report.csv" data-download="汇总报表">导出汇总报表 CSV</a>
+            <a class="btn btn-ghost" href="/api/export/sessions.csv" data-download="场次明细">导出场次 CSV</a>
+            <a class="btn btn-ghost" href="/api/export/students.csv" data-download="学生汇总">导出学生 CSV</a>
+            <a class="btn btn-ghost" href="/api/admin/export/users.csv" data-download="后台用户">导出用户 CSV</a>
+            <a class="btn btn-ghost" href="/api/admin/export/audit.csv" data-download="操作审计">导出审计 CSV</a>
+          </div>
+        </section>
+
+        <section class="panel">
+          <h2><span class="deco gold"></span>导入学生<small>IMPORT</small></h2>
+          <p class="muted">CSV 需包含表头：<code>学号,姓名</code>。已存在的学号会更新姓名。</p>
+          <div class="field">
+            <label for="studentCsvFile">选择 CSV 文件</label>
+            <input type="file" id="studentCsvFile" accept=".csv,text/csv" />
+          </div>
+          <div class="field">
+            <label for="studentCsvText">或直接粘贴内容</label>
+            <textarea id="studentCsvText" placeholder="学号,姓名&#10;2024010101,张三"></textarea>
+          </div>
+          <button type="button" class="btn btn-primary" id="btnImportStudents">开始导入学生</button>
+        </section>
+      </div>
+
+      <section class="panel">
+        <h2><span class="deco blue"></span>导入场次<small>IMPORT</small></h2>
+        <p class="muted">
+          CSV 需包含表头：<code>日期,课程,应到,实到,迟到,早退,缺勤,请假</code>，日期格式 <code>yyyy-MM-dd</code>。
+          同一日期重复导入会覆盖统计，并按统计重排该场考勤明细。
+        </p>
+        <div class="row">
+          <div class="field">
+            <label for="sessionCsvFile">选择 CSV 文件</label>
+            <input type="file" id="sessionCsvFile" accept=".csv,text/csv" />
+          </div>
+          <div class="field">
+            <label for="sessionCsvText">或直接粘贴内容</label>
+            <textarea id="sessionCsvText" placeholder="日期,课程,应到,实到,迟到,早退,缺勤,请假&#10;2026-12-02,线性代数,28,26,1,0,0,1"></textarea>
+          </div>
+        </div>
+        <button type="button" class="btn btn-primary" id="btnImportSessions">开始导入场次</button>
+      </section>
+
+      <section class="panel">
+        <h2><span class="deco red"></span>数据库备份<small>BACKUP</small></h2>
+        <p class="muted">在 <code>data/backups/</code> 下生成一份一致性快照，可用于迁移或归档。</p>
+        <button type="button" class="btn btn-gold" id="btnBackup">立即备份</button>
+      </section>
+    </section>
+
+    <!-- ---------- 数据库 ---------- -->
+    <section id="view-database" class="hidden">
+      <header class="adm-head">
+        <div>
+          <h1>数据库</h1>
+          <p>可视化浏览数据表结构、数据行，并支持只读 SQL 查询</p>
+        </div>
+        <div class="actions">
+          <button type="button" class="btn btn-ghost" id="btnDbRefresh">刷新表清单</button>
+        </div>
+      </header>
+
+      <section class="panel">
+        <div class="db-layout">
+          <div>
+            <div class="muted" style="margin-bottom: 8px">数据表</div>
+            <div class="db-tables" id="dbTables"></div>
+          </div>
+          <div style="min-width: 0">
+            <div class="schema" id="dbSchema"></div>
+            <div class="table-wrap">
+              <table class="grid" id="dbTable">
+                <thead><tr id="dbHead"></tr></thead>
+                <tbody id="dbRows"></tbody>
+              </table>
+            </div>
+            <div class="pager">
+              <span class="muted" id="dbCount">—</span>
+              <span class="grow"></span>
+              <button type="button" class="btn btn-ghost btn-sm" id="btnDbPrev">上一页</button>
+              <button type="button" class="btn btn-ghost btn-sm" id="btnDbNext">下一页</button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section class="panel">
+        <h2><span class="deco gold"></span>只读 SQL 查询<small>SQL</small></h2>
+        <div class="field">
+          <label for="sqlInput">仅允许 SELECT / WITH / PRAGMA / EXPLAIN</label>
+          <textarea id="sqlInput" placeholder="SELECT * FROM students LIMIT 20">SELECT name, COUNT(*) AS n FROM attendance_records a JOIN students s ON s.id = a.student_id GROUP BY a.status</textarea>
+        </div>
+        <button type="button" class="btn btn-primary" id="btnRunSql">执行查询</button>
+        <div style="margin-top: 14px">
+          <div class="table-wrap">
+            <table class="grid" id="sqlTable">
+              <thead><tr id="sqlHead"></tr></thead>
+              <tbody id="sqlRows"></tbody>
+            </table>
+          </div>
+          <div class="pager"><span class="muted" id="sqlCount"></span></div>
+        </div>
+      </section>
+    </section>
+
+    <!-- ---------- 日志 ---------- -->
+    <section id="view-logs" class="hidden">
+      <header class="adm-head">
+        <div>
+          <h1>运行日志</h1>
+          <p>服务端实时日志，同时写入 <code>logs/server-YYYYMMDD.log</code></p>
+        </div>
+        <div class="actions">
+          <button type="button" class="btn btn-ghost" id="btnLogPause">暂停</button>
+          <button type="button" class="btn btn-ghost" id="btnLogClear">清屏</button>
+        </div>
+      </header>
+
+      <section class="panel">
+        <div class="toolbar">
+          <select id="logLevel" aria-label="日志级别">
+            <option value="debug">全部级别</option>
+            <option value="info">INFO 及以上</option>
+            <option value="warn">WARN 及以上</option>
+            <option value="error">ERROR 及以上</option>
+          </select>
+          <input type="search" id="logFilter" class="grow" placeholder="按关键字过滤…" />
+          <label class="check"><input type="checkbox" id="logAutoScroll" checked />自动滚动</label>
+        </div>
+        <div class="log-view" id="logView" role="log" aria-live="polite"></div>
+        <div class="pager"><span class="muted" id="logMeta">—</span></div>
+      </section>
+    </section>
+
+    <!-- ---------- 审计 ---------- -->
+    <section id="view-audit" class="hidden">
+      <header class="adm-head">
+        <div>
+          <h1>操作审计</h1>
+          <p>所有后台写操作都会留下记录，便于追责与回溯</p>
+        </div>
+        <div class="actions">
+          <button type="button" class="btn btn-ghost" id="btnAuditRefresh">刷新</button>
+        </div>
+      </header>
+
+      <section class="panel">
+        <div class="table-wrap">
+          <table class="grid">
+            <thead>
+              <tr><th>时间</th><th>操作人</th><th>动作</th><th>详情</th><th>来源 IP</th></tr>
+            </thead>
+            <tbody id="auditRows"></tbody>
+          </table>
+        </div>
+        <div class="pager">
+          <span class="muted" id="auditCount">—</span>
+          <span class="grow"></span>
+          <button type="button" class="btn btn-ghost btn-sm" id="btnAuditPrev">上一页</button>
+          <button type="button" class="btn btn-ghost btn-sm" id="btnAuditNext">下一页</button>
+        </div>
+      </section>
+    </section>
+
+    <!-- ---------- 设置 ---------- -->
+    <section id="view-settings" class="hidden">
+      <header class="adm-head">
+        <div>
+          <h1>系统设置</h1>
+          <p>这些信息会显示在前台报告标题与导出文件名中</p>
+        </div>
+      </header>
+
+      <div class="row">
+        <section class="panel">
+          <h2><span class="deco"></span>班级信息<small>CLASS</small></h2>
+          <div class="field">
+            <label for="setClassName">班级名称</label>
+            <input type="text" id="setClassName" data-setting="class.name" />
+          </div>
+          <div class="field">
+            <label for="setTerm">学期</label>
+            <input type="text" id="setTerm" data-setting="class.term" />
+          </div>
+          <div class="field">
+            <label for="setCourse">默认课程</label>
+            <input type="text" id="setCourse" data-setting="class.course" />
+          </div>
+          <div class="field">
+            <label for="setTimeLabel">接龙时间说明</label>
+            <input type="text" id="setTimeLabel" data-setting="class.timeLabel" />
+          </div>
+          <div class="field">
+            <label for="setSiteTitle">站点标题</label>
+            <input type="text" id="setSiteTitle" data-setting="site.title" />
+          </div>
+          <button type="button" class="btn btn-primary" id="btnSaveSettings">保存设置</button>
+        </section>
+
+        <section class="panel">
+          <h2><span class="deco gold"></span>修改我的密码<small>SECURITY</small></h2>
+          <div class="field">
+            <label for="oldPassword">原密码</label>
+            <input type="password" id="oldPassword" autocomplete="current-password" />
+          </div>
+          <div class="field">
+            <label for="newPassword">新密码（至少 8 位）</label>
+            <input type="password" id="newPassword" autocomplete="new-password" />
+          </div>
+          <div class="field">
+            <label for="confirmPassword">确认新密码</label>
+            <input type="password" id="confirmPassword" autocomplete="new-password" />
+          </div>
+          <button type="button" class="btn btn-sky" id="btnChangePassword">更新密码</button>
+
+          <h2 style="margin-top: 22px"><span class="deco red"></span>安全维护<small>MAINTENANCE</small></h2>
+          <p class="muted">清理已过期的登录凭证，释放 <code>auth_tokens</code> 空间。</p>
+          <button type="button" class="btn btn-ghost" id="btnPurgeTokens">清理过期登录凭证</button>
+        </section>
+      </div>
+    </section>
+  </main>
+</div>
+
+<!-- ================= 弹窗 ================= -->
+<div class="modal" id="modal" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+  <div class="modal-box">
+    <h3 id="modalTitle">标题</h3>
+    <p class="sub" id="modalSub"></p>
+    <form id="modalForm" autocomplete="off"></form>
+    <div class="modal-foot">
+      <button type="button" class="btn btn-ghost" id="modalCancel">取消</button>
+      <button type="button" class="btn btn-primary" id="modalOk">确定</button>
+    </div>
+  </div>
+</div>
+
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<script src="src/js/api.js"></script>
+<script src="src/js/admin.js"></script>
+</body>
+</html>

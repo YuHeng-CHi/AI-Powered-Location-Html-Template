@@ -1,0 +1,73 @@
+#include "server_thread.h"
+
+#include "api/api.h"
+#include "app/services.h"
+#include "core/logging.h"
+#include "core/runtime.h"
+#include "db/database.h"
+#include "db/repository.h"
+#include "http/http_server.h"
+#include "http/router.h"
+#include "http/static_files.h"
+
+namespace ov::app {
+
+ServerThread::ServerThread(const Config &config, QObject *parent)
+    : QThread(parent)
+    , m_config(config)
+{
+    setObjectName(QStringLiteral("ov-http"));
+}
+
+ServerThread::~ServerThread()
+{
+    if (isRunning()) {
+        quit();
+        if (!wait(5000))
+            terminate();
+    }
+}
+
+void ServerThread::run()
+{
+    // 所有对象都在本线程内创建与销毁，遵守 Qt 的线程亲和性。
+    Database database;
+    QString error;
+    if (!database.open(m_config.dbPath, &error)) {
+        emit failed(QStringLiteral("数据库打开失败：") + error);
+        return;
+    }
+
+    Repository repository(database);
+    Services services(database, repository);
+
+    Router router;
+    installApiRoutes(router, services.context());
+
+    StaticFileServer staticFiles(m_config.webRoot, QStringLiteral("login.html"));
+    HttpServer server(&router, &staticFiles);
+    server.setMaxBodyBytes(m_config.maxBodyBytes);
+
+    if (!server.listen(m_config.host, m_config.port, &error)) {
+        qWarning().noquote() << "server thread: 监听失败：" << error;
+        emit failed(error);
+        database.close();
+        return;
+    }
+
+    m_port = server.port();
+    ServerRuntime::instance().setServiceState(true, m_config.host, m_port);
+    qInfo().noquote() << QStringLiteral("服务已启动：http://%1:%2/（路由 %3 条，独立线程）")
+                             .arg(m_config.host)
+                             .arg(m_port)
+                             .arg(router.routeCount());
+    emit listening(m_port);
+
+    exec(); // 本线程的事件循环：HTTP 请求全部在这里处理
+
+    ServerRuntime::instance().setServiceState(false, QString(), 0);
+    qInfo().noquote() << "服务已停止（线程退出）";
+    database.close();
+}
+
+} // namespace ov::app

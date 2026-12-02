@@ -1,179 +1,177 @@
-# 联网版 API 契约（v1）
+﻿# 正式发布版 API 契约（v2.1）
 
-> 本文件是前后端并行开发的唯一契约来源。后端必须按此实现，前端必须按此消费。
-> 所有 JSON 均为 UTF-8；时间使用 ISO-8601（带 +08:00 时区）；服务器默认监听 `0.0.0.0:8080`。
+> 与 v1（演示版）的差异：新增后台管理、数据导入导出、日志、数据库浏览、审计接口；
+> 登录页不再暴露演示账号；报告数据不再有前端兜底副本。
+
+所有 JSON 为 UTF-8；时间使用 ISO-8601（`+08:00`）；默认监听 `0.0.0.0:8080`。
 
 ## 1. 通用约定
 
-### 1.1 认证方式
+### 1.1 认证
 
-- 登录成功返回一次性随机 token（服务端仅保存 token 本身，7 天过期）。
-- 受保护接口必须携带请求头：`Authorization: Bearer <token>`。
-- token 失效 / 缺失 / 过期时返回 `401`，响应体：
-  ```json
-  { "ok": false, "error": "unauthorized", "message": "登录已失效，请重新登录" }
-  ```
-- 公开接口：`GET /api/health`、`POST /api/auth/login`，以及全部静态资源。
+- 登录成功返回 64 位十六进制 Token；服务端 `auth_tokens` 表保存，7 天（记住我）/ 12 小时（否则）过期。
+- 受保护接口需带 `Authorization: Bearer <token>`。
+- 401 响应：`{ "ok": false, "error": "unauthorized", "message": "登录已失效，请重新登录" }`。
+- 权限：`role=admin` 才能访问 `/api/admin/**`，其他角色返回 403 `forbidden`。
 
-### 1.2 错误响应格式
-
-除 200 外，统一为：
+### 1.2 错误响应
 
 ```json
-{ "ok": false, "error": "<机器可读错误码>", "message": "<面向用户的中文提示>" }
+{ "ok": false, "error": "<机器码>", "message": "<中文提示>" }
 ```
 
-| HTTP | error 码 | 使用场景 |
+| HTTP | error | 场景 |
 | --- | --- | --- |
-| 400 | `bad_request` | JSON 解析失败、字段缺失、参数非法 |
-| 401 | `invalid_credentials` | 用户名或密码错误 |
-| 401 | `unauthorized` | token 缺失 / 无效 / 过期 |
-| 404 | `not_found` | 接口不存在 |
+| 400 | `bad_request` | JSON 解析失败、字段缺失、业务校验不通过 |
+| 401 | `invalid_credentials` / `unauthorized` / `invalid_password` | 账号密码错误 / Token 无效 / 原密码错误 |
+| 403 | `forbidden` | 角色不足 |
+| 404 | `not_found` | 资源或接口不存在 |
 | 405 | `method_not_allowed` | 路径存在但方法不允许 |
-| 429 | `too_many_attempts` | 短时间内登录失败过多（可选实现） |
+| 409 | `conflict` | 唯一约束冲突、删除最后一个管理员等 |
+| 413 | `payload_too_large` | 请求体超过 8 MiB |
+| 429 | `too_many_attempts` | 登录失败过多（60 秒内 5 次） |
 | 500 | `internal_error` | 服务器内部错误（不泄露堆栈） |
-
-响应必须带 `Content-Type: application/json; charset=utf-8` 与 `Cache-Control: no-store`。
 
 ### 1.3 用户对象
 
 ```json
-{
-  "id": 1,
-  "username": "teacher",
-  "displayName": "王老师",
-  "role": "teacher",
-  "lastLoginAt": "2026-11-27T23:30:00+08:00"
-}
+{ "id": 1, "username": "admin", "displayName": "管理员", "role": "admin", "lastLoginAt": "2026-12-01T10:31:59+08:00" }
 ```
 
-`role` 取值：`admin` | `teacher` | `student`。
+`role` ∈ `admin` | `teacher` | `student`。
 
-## 2. 接口清单
+## 2. 公共接口
 
-### 2.1 GET /api/health（公开）
+| 方法 | 路径 | 说明 |
+| --- | --- | --- |
+| GET | `/api/health` | `{ok,service,version,time,uptimeSeconds}` |
+| POST | `/api/auth/login` | `{username,password,remember}` → `{token,expiresAt,user}` |
 
-```json
-{ "ok": true, "service": "class-checkin-online", "version": "1.0.0", "time": "2026-11-27T23:30:00+08:00" }
-```
+## 3. 登录态接口（任意角色）
 
-### 2.2 POST /api/auth/login（公开）
+| 方法 | 路径 | 说明 |
+| --- | --- | --- |
+| GET | `/api/auth/me` | 当前用户 |
+| POST | `/api/auth/logout` | 撤销 Token（幂等） |
+| POST | `/api/auth/password` | `{oldPassword,newPassword}`，成功后该用户全部 Token 失效 |
+| GET | `/api/report` | 前台主数据（见下） |
+| GET | `/api/report/sessions?limit=N` | 场次列表，`limit` 默认 30，上限 500 |
+| GET | `/api/report/students?limit=N` | 学生列表，`limit` 默认 200，上限 500 |
+| GET | `/api/export/sessions.csv` | 场次 CSV |
+| GET | `/api/export/students.csv` | 学生 CSV |
+| GET | `/api/export/report.csv` | 汇总 CSV（场次块 + 学生块） |
 
-请求：
-
-```json
-{ "username": "teacher", "password": "Class@2026", "remember": true }
-```
-
-- `username` 与 `password` 必填，去除首尾空白；长度 1–64 / 1–128。
-- `remember`：true 时 token 有效期 7 天，false 时 12 小时（可选，默认 7 天）。
-
-成功 `200`：
+### 3.1 `GET /api/report` 结构
 
 ```json
 {
-  "ok": true,
-  "token": "64-hex-characters",
-  "expiresAt": "2026-12-04T23:30:00+08:00",
-  "user": { "id": 1, "username": "teacher", "displayName": "王老师", "role": "teacher", "lastLoginAt": "2026-11-27T23:30:00+08:00" }
+  "meta": { "className": "早八线代班", "term": "2026 秋季学期", "teacher": "王老师",
+            "period": "2026-10-19 ~ 2026-11-27", "totalSessions": 30, "totalStudents": 28,
+            "generatedAt": "2026-12-01T10:31:59+08:00", "version": "2.0.0" },
+  "sessions": [ { "id": 30, "date": "11/27", "dateIso": "2026-11-27", "course": "线性代数",
+                  "total": 28, "present": 25, "late": 0, "early": 0, "absent": 0, "leave": 3,
+                  "rate": 89.3, "avgTime": "07:52", "weekday": 4, "realtime": true } ],
+  "students": [ { "id": 28, "studentNo": "2024010128", "name": "李冠葶", "checkins": 29,
+                  "late": 1, "rate": 96.7, "streak": 12, "status": "ok", "onLeave": true } ],
+  "latest": { "session": {}, "seats": [ { "name": "孙政语", "col": 3, "row": 1, "note": null } ],
+              "leaveNames": ["齐桓"], "rows": 6, "cols": ["左侧","中左","中右","右侧"],
+              "timeLabel": "早八 · 08:00 接龙" }
 }
 ```
 
-失败：`401 invalid_credentials`（用户名不存在与密码错误使用同一提示，防用户枚举）。
+约束：`present+late+early+absent+leave = total`；`rate = present/total*100`（1 位小数）；
+`status` 规则 `>=90 ok` / `65~90 warn` / `<65 bad`；`sessions` 按日期升序，`students` 按签到次数降序。
 
-### 2.3 GET /api/auth/me（鉴权）
+## 4. 后台管理接口（`role=admin`）
 
-```json
-{ "ok": true, "user": { "...": "用户对象" } }
+### 4.1 概览
+
+| 方法 | 路径 | 说明 |
+| --- | --- | --- |
+| GET | `/api/admin/overview` | `{overview, service, settings, me}`，见下 |
+
+`overview`：`students/sessions/attendanceRecords/users/activeTokens/auditEntries/latestSession/dbPath/dbSize/className/term`
+`service`：`listening/host/port/uptimeSeconds/requests/errors/version/webRoot/dbPath/logDir/startedAt`
+
+### 4.2 学生
+
+| 方法 | 路径 | 说明 |
+| --- | --- | --- |
+| GET | `/api/admin/students?q=` | 列表（按学号升序，`q` 匹配姓名或学号） |
+| POST | `/api/admin/students` | `{studentNo,name}` |
+| PATCH | `/api/admin/students/:id` | `{studentNo?,name?}` |
+| DELETE | `/api/admin/students/:id` | 级联删除该生考勤与座位 |
+
+### 4.3 场次与考勤
+
+| 方法 | 路径 | 说明 |
+| --- | --- | --- |
+| GET | `/api/admin/sessions?limit&offset` | 按日期倒序分页，返回 `total` |
+| POST | `/api/admin/sessions` | `{date,course,avgTime}`，按当前名单初始化全勤 |
+| PATCH | `/api/admin/sessions/:id` | `{date?,course?,avgTime?,realtime?}`（统计字段由明细重算） |
+| DELETE | `/api/admin/sessions/:id` | 级联删除考勤与座位 |
+| GET | `/api/admin/sessions/:id/attendance` | `{session, records:[{studentId,studentNo,name,status}]}` |
+| PUT | `/api/admin/sessions/:id/attendance` | `{records:[{studentId,status}]}`，事务写入并重算统计 |
+| GET | `/api/admin/sessions/:id/seats` | `{seats,rows,cols}` |
+| PUT | `/api/admin/sessions/:id/seats` | `{seats:[{studentId,col,row,note}]}`，整场替换 |
+
+`status` ∈ `present|late|early|absent|leave`。
+
+### 4.4 用户
+
+| 方法 | 路径 | 说明 |
+| --- | --- | --- |
+| GET | `/api/admin/users` | 列表（不含密码字段） |
+| POST | `/api/admin/users` | `{username,displayName,role,password}`，密码 ≥ 8 位 |
+| PATCH | `/api/admin/users/:id` | `{displayName?,role?}`，禁止把最后一个管理员降级 |
+| POST | `/api/admin/users/:id/password` | `{password}`，重置并强制下线 |
+| DELETE | `/api/admin/users/:id` | 禁止删除自己 / 最后一个管理员 |
+
+### 4.5 日志与审计
+
+| 方法 | 路径 | 说明 |
+| --- | --- | --- |
+| GET | `/api/admin/logs?after=&limit=&level=` | 增量日志；`after` 为上次的 `lastSequence` |
+| GET | `/api/admin/audit?limit&offset` | 操作审计倒序分页 |
+
+`level` ∈ `debug|info|warn|error`；日志项：`{sequence,time,level,category,message}`。
+
+### 4.6 数据库可视化
+
+| 方法 | 路径 | 说明 |
+| --- | --- | --- |
+| GET | `/api/admin/db/tables` | 表清单 + 每张表的列定义与行数 |
+| GET | `/api/admin/db/tables/:name?limit&offset` | 结构 + 数据行（分页，`password_hash` 脱敏为 `***`） |
+| POST | `/api/admin/db/query` | `{sql,limit}`，仅允许 `SELECT/WITH/PRAGMA/EXPLAIN` |
+
+### 4.7 设置 / 导入导出 / 维护
+
+| 方法 | 路径 | 说明 |
+| --- | --- | --- |
+| GET | `/api/admin/settings` | 全部设置项 |
+| PUT | `/api/admin/settings` | `{key:value,...}`（值必须为字符串） |
+| POST | `/api/admin/import/students` | `{csv}` 或 `{rows:[{studentNo,name}]}`，按学号 upsert |
+| POST | `/api/admin/import/sessions` | `{csv}` 或 `{rows:[...]}`，按日期 upsert 并按统计重排明细 |
+| GET | `/api/admin/export/attendance.csv?sessionId=` | 单场考勤明细 |
+| GET | `/api/admin/export/users.csv` | 后台用户 |
+| GET | `/api/admin/export/audit.csv` | 操作审计 |
+| POST | `/api/admin/backup` | `VACUUM INTO` 备份到 `data/backups/` |
+| POST | `/api/admin/maintenance/purge-tokens` | 清理过期 Token |
+
+CSV 表头（导入时中英文均可）：
+
+```
+学生：学号,姓名
+场次：日期,课程,应到,实到,迟到,早退,缺勤,请假[,平均时间]
 ```
 
-### 2.4 POST /api/auth/logout（鉴权）
-
-撤销当前 token，成功返回 `{ "ok": true }`；token 无效也返回 200（幂等）。
-
-### 2.5 GET /api/report（鉴权）★ 前端主数据
-
-返回对象与离线模板 `src/js/data.js` 的 `generateDataset()` 结构完全一致，前端 `app.js` 可直接复用渲染逻辑：
-
-```json
-{
-  "meta": {
-    "className": "早八线代班",
-    "teacher": "王老师",
-    "period": "10/19 ~ 11/27",
-    "totalSessions": 30,
-    "totalStudents": 28,
-    "generatedAt": "2026-11-27T23:30:00+08:00"
-  },
-  "sessions": [
-    {
-      "id": 30, "date": "11/27", "course": "线性代数",
-      "total": 28, "present": 25, "late": 0, "early": 0, "absent": 0, "leave": 3,
-      "rate": 89.3, "weekday": 4, "avgTime": "07:52", "realtime": true
-    }
-  ],
-  "students": [
-    {
-      "id": 28, "studentNo": "2024010128", "name": "李冠葶",
-      "checkins": 29, "late": 1, "rate": 96.7, "streak": 12,
-      "status": "ok", "onLeave": true
-    }
-  ],
-  "latest": {
-    "session": { "...": "与 sessions 最后一场相同" },
-    "seats": [ { "name": "孙政语", "col": 3, "row": 1, "note": null } ],
-    "leaveNames": ["齐桓", "张璨", "李冠葶"],
-    "rows": 6,
-    "cols": ["左侧", "中左", "中右", "右侧"],
-    "timeLabel": "早八 · 08:00 接龙"
-  }
-}
-```
-
-字段约束（必须由 SQL 聚合得出，不能硬编码整个 JSON）：
-
-- `sessions` 按日期升序；`rate = present / total * 100`，保留 1 位小数；`present + late + early + absent + leave = total`。
-- `students` 按签到次数降序（同次数按学号升序）；`checkins` 为该生 `present/late/early` 记录数；`rate = checkins / totalSessions * 100`；`status` 规则：`rate >= 90 → ok`、`65 <= rate < 90 → warn`、`rate < 65 → bad`；`onLeave` 表示最近一场为请假。
-- `latest.session` = 最后一场；`latest.seats` 仅包含该场到场的座位记录；`rows` 固定 6，`cols` 固定四列。
-- `meta.generatedAt` 为服务器当前时间。
-
-### 2.6 GET /api/report/sessions?limit=N（鉴权）
-
-`limit` 默认 30，最大 200。返回：
-
-```json
-{ "ok": true, "total": 30, "sessions": [ { "...": "同上 sessions 元素" } ] }
-```
-
-### 2.7 GET /api/report/students?limit=N（鉴权）
-
-`limit` 默认 28，最大 200。返回：
-
-```json
-{ "ok": true, "total": 28, "students": [ { "...": "同上 students 元素" } ] }
-```
-
-## 3. 静态资源
+## 5. 静态资源
 
 | 路径 | 说明 |
 | --- | --- |
-| `/` | 302 重定向到 `/login.html` |
-| `/login.html` | 登录页（是否已登录由前端判断） |
-| `/index.html` | 报告主页（前端会检查 token，无 token 跳登录） |
-| `/src/...` `/assets/...` | 静态文件 |
+| `/` | 302 → `/login.html` |
+| `/login.html` / `/index.html` / `/admin.html` | 页面 |
+| `/src/**`、`/assets/**` | 静态文件（正确 MIME、`no-store`） |
 
-要求：
-
-- `GET` 与 `HEAD` 支持；`POST` 等对静态路径返回 405。
-- 正确 MIME（html/css/js/json/png/jpg/svg/ico/csv/woff2）。
-- 防目录穿越：拒绝任何规范化后逃逸 web 根目录的路径（`..`、编码 `%2e%2e`、反斜杠均需处理后判断），返回 403 或 404。
-- 静态响应头：`Cache-Control: no-store`、`X-Content-Type-Options: nosniff`、`X-Frame-Options: DENY`、`Referrer-Policy: no-referrer`。
-- 不存在的文件返回 404 文本页。
-
-## 4. 安全要求（后端）
-
-- 密码存储：PBKDF2-HMAC-SHA256，随机 16 字节 salt，迭代 120000，输出 32 字节，十六进制存储；比较使用常量时间比较。
-- SQL：全部使用 `QSqlQuery::prepare` + `addBindValue`（或安全占位符），禁止字符串拼接用户输入。
-- token：`QRandomGenerator::system()` 生成 32 字节 → 64 位十六进制；服务端 `auth_tokens` 表保存；登录成功更新 `users.last_login_at`。
-- 请求体上限 1 MB；超限返回 413。
-- 日志不得输出密码、token 原文。
+安全头：`X-Content-Type-Options: nosniff`、`X-Frame-Options: DENY`、`Referrer-Policy: no-referrer`；
+目录穿越（`..`、`%2e%2e`、反斜杠）一律 403/404。

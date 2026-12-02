@@ -15,6 +15,7 @@ struct HttpRequest {
     QString method;                  ///< 大写方法名，如 "GET"
     QString path;                    ///< 已 URL 解码的路径，如 "/api/auth/login"
     QHash<QString, QString> query;   ///< 已 URL 解码的查询参数
+    QHash<QString, QString> pathParams; ///< 路由参数（/:id 等），由 Router 命中时填充
     QHash<QString, QString> headers; ///< 头名统一为小写
     QByteArray body;                 ///< 原始请求体
     QString peerAddress;             ///< 客户端 IP（日志用）
@@ -27,6 +28,10 @@ struct HttpRequest {
     QString cookie(const QString &name) const;
     /// 查询参数（已解码），无则返回 defaultValue。
     QString queryValue(const QString &name, const QString &defaultValue = QString()) const;
+    /// 路由路径参数，无则返回 defaultValue。
+    QString pathParam(const QString &name, const QString &defaultValue = QString()) const;
+    /// 路由路径参数转整数，非法返回 fallback。
+    qint64 pathParamInt(const QString &name, qint64 fallback = 0) const;
 };
 
 /// HTTP 响应。

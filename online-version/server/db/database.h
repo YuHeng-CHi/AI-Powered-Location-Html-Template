@@ -23,6 +23,11 @@ public:
     QString filePath() const { return m_filePath; }
     QSqlDatabase connection() const;
 
+    /// 备份数据库到 targetPath（VACUUM INTO，SQLite 一致性快照）。
+    bool backupTo(const QString &targetPath, QString *errorMessage = nullptr);
+    /// 读取/写入 settings 表（后台管理的班级名等可配置项）。
+    QString setting(const QString &key, const QString &fallback = QString()) const;
+
 private:
     /// 连接级 PRAGMA（foreign_keys / WAL / busy_timeout）。
     bool configureConnection(QString *errorMessage);
@@ -30,6 +35,8 @@ private:
     bool createSchema(QString *errorMessage);
     /// 首次建库时写入种子数据；已有 users 数据则跳过（幂等）。
     bool seedInitialData(QString *errorMessage);
+    /// 写入缺省设置项（INSERT OR IGNORE，可重复执行）。
+    bool ensureDefaultSettings(QString *errorMessage);
 
     QString m_connectionName;
     QString m_filePath;

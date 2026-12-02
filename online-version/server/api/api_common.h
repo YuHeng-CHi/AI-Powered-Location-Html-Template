@@ -1,0 +1,49 @@
+#pragma once
+
+// ============================================================
+// API 层公共工具：响应信封、请求解析、下载响应。
+// 与"调用者"相关的东西在 api_context.h（ApiCaller / 守卫 / 审计）。
+// ============================================================
+
+#include "http/http_types.h"
+
+#include <QJsonArray>
+#include <QJsonObject>
+#include <QString>
+#include <QStringList>
+#include <QVector>
+
+namespace ov {
+
+// ---------------- 响应构造 ----------------
+HttpResponse jsonOk(const QJsonObject &extra = QJsonObject());
+HttpResponse badRequest(const QString &message);
+HttpResponse unauthorizedResponse();
+HttpResponse forbiddenResponse();
+HttpResponse notFoundResponse(const QString &message = QString());
+HttpResponse conflictResponse(const QString &message);
+HttpResponse internalError(const QString &detail = QString());
+
+// ---------------- 请求解析 ----------------
+/// 解析请求体为 JSON 对象；失败时填好 errorResponse 并返回 false。
+bool parseJsonObject(const HttpRequest &request, QJsonObject *out, HttpResponse *errorResponse);
+/// ?limit= 解析：缺省 def，1..max 截断；非法返回 -1。
+int parseLimitParam(const HttpRequest &request, int def, int max);
+/// ?offset= 解析：缺省 0，负数按 0 处理。
+int parseOffsetParam(const HttpRequest &request);
+/// 路径参数 /:id 解析为正整数，非法返回 -1。
+qint64 parseIdParam(const HttpRequest &request, const QString &name = QStringLiteral("id"));
+
+/// 从请求体取行数据：优先 rows 数组，其次 csv 文本（服务端解析，白名单表头）。
+/// fieldAliases 每项 = 「JSON 字段名 + 可接受的表头名」，第一项作为 JSON 键。
+bool extractRows(const QJsonObject &body, const QVector<QStringList> &fieldAliases,
+                 QJsonArray *out, HttpResponse *errorResponse);
+
+/// 便捷构造表头别名列表：headerAliases({"date", "日期"})。
+QStringList headerAliases(std::initializer_list<const char *> names);
+
+/// 生成带 UTF-8 文件名的下载响应（同时给出 ASCII 回退名）。
+HttpResponse attachmentResponse(const QByteArray &content, const QString &contentType,
+                                const QString &utf8FileName, const QString &asciiFileName);
+
+} // namespace ov

@@ -342,7 +342,9 @@ main {
 
 /* 最新场次大卡 · 液态玻璃 */
 .today-card {
-  background: linear-gradient(160deg, rgba(251, 247, 238, 0.6), rgba(243, 236, 221, 0.48));
+  /* 正式发布版：页面下半部分压在 61 号楼写实图上，而 backdrop-filter 在无 GPU 合成
+     或截图环境下不生效，只靠模糊会导致数字看不清，因此提高底色不透明度。 */
+  background: linear-gradient(160deg, rgba(251, 247, 238, 0.93), rgba(243, 236, 221, 0.86));
   backdrop-filter: blur(18px) saturate(145%);
   -webkit-backdrop-filter: blur(18px) saturate(145%);
   border: 1px solid rgba(232, 180, 119, 0.38);
@@ -453,9 +455,9 @@ main {
   box-shadow: 0 2px 8px rgba(26, 18, 6, 0.15);
 }
 
-/* 通用卡片 · 液态玻璃 */
+/* 通用卡片 · 液态玻璃（提高底色不透明度，保证压在楼体上时仍然可读） */
 .card {
-  background: linear-gradient(160deg, rgba(251, 247, 238, 0.6), rgba(243, 236, 221, 0.48));
+  background: linear-gradient(160deg, rgba(251, 247, 238, 0.93), rgba(243, 236, 221, 0.86));
   backdrop-filter: blur(18px) saturate(145%);
   -webkit-backdrop-filter: blur(18px) saturate(145%);
   border: 1px solid rgba(232, 180, 119, 0.38);
@@ -496,7 +498,9 @@ body.compact .detail-only { display: none !important; }
   margin-top: 18px;
 }
 .kpi {
-  background: linear-gradient(160deg, rgba(251, 247, 238, 0.55), rgba(243, 236, 221, 0.44));
+  /* KPI 卡片常常正好压在楼体屋顶上：在保留玻璃质感的前提下提高不透明度，
+     确保在无 GPU 合成 / 截图 / 低端设备上数字依然清晰。 */
+  background: linear-gradient(160deg, rgba(251, 247, 238, 0.96), rgba(243, 236, 221, 0.9));
   backdrop-filter: blur(16px) saturate(145%);
   -webkit-backdrop-filter: blur(16px) saturate(145%);
   border: 1px solid rgba(232, 180, 119, 0.34);

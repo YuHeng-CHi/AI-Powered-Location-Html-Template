@@ -69,8 +69,10 @@
     });
   }
 
+  const NEXT_PAGES = ["index.html", "login.html", "admin.html"];
+
   function redirectToLogin(next) {
-    const safeNext = next === "index.html" || next === "login.html" ? next : "index.html";
+    const safeNext = NEXT_PAGES.indexOf(next) >= 0 ? next : "index.html";
     if (window.location.pathname.endsWith("/" + LOGIN_PAGE)) return;
     window.location.replace(LOGIN_PAGE + "?next=" + encodeURIComponent(safeNext));
   }
@@ -178,6 +180,7 @@
 
   const api = {
     ApiError,
+    NEXT_PAGES,
     getToken,
     getUser,
     setSession,

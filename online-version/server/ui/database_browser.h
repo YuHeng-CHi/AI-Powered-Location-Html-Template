@@ -1,0 +1,60 @@
+#pragma once
+
+#include <QJsonArray>
+#include <QJsonObject>
+#include <QWidget>
+
+class QLabel;
+class QListWidget;
+class QPlainTextEdit;
+class QPushButton;
+class QTableWidget;
+
+namespace ov {
+class Repository;
+}
+
+namespace ov::ui {
+
+/// 可视化数据库：左侧表清单，右上实时数据行（分页），右下只读 SQL 控制台。
+class DatabaseBrowser : public QWidget {
+    Q_OBJECT
+public:
+    explicit DatabaseBrowser(QWidget *parent = nullptr);
+
+    /// repository 为空表示数据库未打开（界面显示占位提示）。
+    void setRepository(Repository *repository);
+    void refresh();
+    bool setCurrentTable(const QString &name);
+
+private slots:
+    void onTableChanged();
+    void onRefreshRows();
+    void onPrevPage();
+    void onNextPage();
+    void onRunQuery();
+    void onExportTable();
+
+private:
+    void loadTable(const QString &name);
+    void fillTable(QTableWidget *table, const QJsonArray &columns, const QJsonArray &rows);
+    void updatePageLabel();
+
+    Repository *m_repository = nullptr;
+    QListWidget *m_tables = nullptr;
+    QLabel *m_dbInfo = nullptr;
+    QLabel *m_schema = nullptr;
+    QLabel *m_pageInfo = nullptr;
+    QTableWidget *m_rows = nullptr;
+    QPlainTextEdit *m_sql = nullptr;
+    QTableWidget *m_sqlResult = nullptr;
+    QLabel *m_sqlInfo = nullptr;
+    QPushButton *m_prev = nullptr;
+    QPushButton *m_next = nullptr;
+    QString m_currentTable;
+    int m_limit = 100;
+    int m_offset = 0;
+    qint64 m_total = 0;
+};
+
+} // namespace ov::ui

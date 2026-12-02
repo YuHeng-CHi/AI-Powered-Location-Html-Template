@@ -1,0 +1,234 @@
+#include "database.h"
+
+#include "auth/password.h"
+
+#include <QDebug>
+#include <QPair>
+#include <QSqlError>
+#include <QSqlQuery>
+#include <QStringList>
+#include <QVariant>
+#include <QVector>
+
+namespace {
+
+/// 幂等加列：老库升级时不写历史迁移脚本，缺哪列补哪列。
+bool ensureColumn(QSqlDatabase database, const QString &table, const QString &column,
+                  const QString &definition, QString *errorMessage)
+{
+    QSqlQuery info(database);
+    if (!info.exec(QString::fromUtf8("PRAGMA table_info(") + table + QString::fromUtf8(")"))) {
+        if (errorMessage)
+            *errorMessage = QString::fromUtf8("读取表结构失败：") + info.lastError().text();
+        return false;
+    }
+    while (info.next()) {
+        if (info.value(1).toString() == column)
+            return true;
+    }
+    QSqlQuery alter(database);
+    if (!alter.exec(QString::fromUtf8("ALTER TABLE ") + table + QString::fromUtf8(" ADD COLUMN ")
+                    + column + QString::fromUtf8(" ") + definition)) {
+        if (errorMessage)
+            *errorMessage = QString::fromUtf8("补列失败（") + table + QString::fromUtf8(".")
+                            + column + QString::fromUtf8("）：") + alter.lastError().text();
+        return false;
+    }
+    qInfo().noquote() << QString::fromUtf8("db: 已补列 ") + table + QString::fromUtf8(".") + column;
+    return true;
+}
+
+} // namespace
+
+namespace ov {
+
+bool Database::createSchema(QString *errorMessage)
+{
+    QSqlDatabase database = connection();
+    const QStringList statements = {
+        QStringLiteral(R"sql(
+CREATE TABLE IF NOT EXISTS users (
+    id            INTEGER PRIMARY KEY AUTOINCREMENT,
+    username      TEXT    NOT NULL UNIQUE,
+    password_hash TEXT    NOT NULL,
+    salt          TEXT    NOT NULL,
+    iterations    INTEGER NOT NULL DEFAULT 120000,
+    display_name  TEXT    NOT NULL DEFAULT '',
+    role          TEXT    NOT NULL DEFAULT 'teacher'
+                          CHECK (role IN ('admin', 'teacher', 'student')),
+    created_at    TEXT    NOT NULL,
+    last_login_at TEXT
+))sql"),
+        QStringLiteral(R"sql(
+CREATE TABLE IF NOT EXISTS auth_tokens (
+    token      TEXT    PRIMARY KEY,
+    user_id    INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    created_at TEXT    NOT NULL,
+    expires_at TEXT    NOT NULL,
+    user_agent TEXT    NOT NULL DEFAULT '',
+    ip         TEXT    NOT NULL DEFAULT ''
+))sql"),
+        QStringLiteral("CREATE INDEX IF NOT EXISTS idx_auth_tokens_user ON auth_tokens(user_id)"),
+        QStringLiteral("CREATE INDEX IF NOT EXISTS idx_auth_tokens_expires ON auth_tokens(expires_at)"),
+        QStringLiteral(R"sql(
+CREATE TABLE IF NOT EXISTS students (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    student_no TEXT    NOT NULL UNIQUE,
+    name       TEXT    NOT NULL
+))sql"),
+        QStringLiteral(R"sql(
+CREATE TABLE IF NOT EXISTS checkin_sessions (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    date        TEXT    NOT NULL UNIQUE,
+    course      TEXT    NOT NULL,
+    total       INTEGER NOT NULL,
+    present     INTEGER NOT NULL,
+    late        INTEGER NOT NULL,
+    early       INTEGER NOT NULL,
+    absent      INTEGER NOT NULL,
+    leave_count INTEGER NOT NULL DEFAULT 0,
+    rate        REAL    NOT NULL,
+    avg_time    TEXT    NOT NULL DEFAULT '',
+    weekday     INTEGER NOT NULL DEFAULT 0,
+    realtime    INTEGER NOT NULL DEFAULT 0,
+    window_start TEXT    NOT NULL DEFAULT '',
+    window_end   TEXT    NOT NULL DEFAULT '',
+    classroom_id INTEGER NOT NULL DEFAULT 0,
+    CHECK (present + late + early + absent + leave_count = total)
+))sql"),
+        QStringLiteral(R"sql(
+CREATE TABLE IF NOT EXISTS attendance_records (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    session_id INTEGER NOT NULL REFERENCES checkin_sessions(id) ON DELETE CASCADE,
+    student_id INTEGER NOT NULL REFERENCES students(id) ON DELETE CASCADE,
+    status     TEXT    NOT NULL CHECK (status IN ('present', 'late', 'early', 'absent', 'leave')),
+    UNIQUE (session_id, student_id)
+))sql"),
+        QStringLiteral("CREATE INDEX IF NOT EXISTS idx_attendance_session ON attendance_records(session_id)"),
+        QStringLiteral("CREATE INDEX IF NOT EXISTS idx_attendance_student ON attendance_records(student_id)"),
+        QStringLiteral(R"sql(
+CREATE TABLE IF NOT EXISTS session_seats (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    session_id INTEGER NOT NULL REFERENCES checkin_sessions(id) ON DELETE CASCADE,
+    student_id INTEGER NOT NULL REFERENCES students(id) ON DELETE CASCADE,
+    col        INTEGER NOT NULL CHECK (col BETWEEN 0 AND 3),
+    row        INTEGER NOT NULL CHECK (row BETWEEN 1 AND 6),
+    note       TEXT,
+    UNIQUE (session_id, student_id)
+))sql"),
+        QStringLiteral("CREATE INDEX IF NOT EXISTS idx_session_seats_session ON session_seats(session_id)"),
+        QStringLiteral("CREATE INDEX IF NOT EXISTS idx_sessions_date ON checkin_sessions(date)"),
+        QStringLiteral("CREATE INDEX IF NOT EXISTS idx_students_no ON students(student_no)"),
+        QStringLiteral(R"sql(
+CREATE TABLE IF NOT EXISTS settings (
+    key   TEXT PRIMARY KEY,
+    value TEXT NOT NULL DEFAULT ''
+))sql"),
+        QStringLiteral(R"sql(
+CREATE TABLE IF NOT EXISTS audit_log (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id    INTEGER,
+    username   TEXT NOT NULL DEFAULT '',
+    action     TEXT NOT NULL,
+    detail     TEXT NOT NULL DEFAULT '',
+    ip         TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL
+))sql"),
+        QStringLiteral("CREATE INDEX IF NOT EXISTS idx_audit_created ON audit_log(created_at)"),
+        QStringLiteral("CREATE INDEX IF NOT EXISTS idx_audit_action ON audit_log(action)"),
+
+        // ---- 以下四张表服务于未来接入：WPS 文档 / 微信群 Bot / 地理位置签到 ----
+        QStringLiteral(R"sql(
+CREATE TABLE IF NOT EXISTS classrooms (
+    id               INTEGER PRIMARY KEY AUTOINCREMENT,
+    name             TEXT    NOT NULL UNIQUE,
+    latitude         REAL    NOT NULL,
+    longitude        REAL    NOT NULL,
+    radius_m         INTEGER NOT NULL DEFAULT 120,
+    accuracy_limit_m INTEGER NOT NULL DEFAULT 50,
+    note             TEXT    NOT NULL DEFAULT ''
+))sql"),
+        QStringLiteral(R"sql(
+CREATE TABLE IF NOT EXISTS api_clients (
+    id           INTEGER PRIMARY KEY AUTOINCREMENT,
+    name         TEXT    NOT NULL,
+    scopes       TEXT    NOT NULL DEFAULT '',
+    bound_ip     TEXT    NOT NULL DEFAULT '',
+    key_hash     TEXT    NOT NULL UNIQUE,
+    revoked      INTEGER NOT NULL DEFAULT 0,
+    created_at   TEXT    NOT NULL,
+    last_used_at TEXT    NOT NULL DEFAULT ''
+))sql"),
+        QStringLiteral(R"sql(
+CREATE TABLE IF NOT EXISTS identities (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    channel     TEXT    NOT NULL,
+    external_id TEXT    NOT NULL,
+    student_id  INTEGER NOT NULL REFERENCES students(id) ON DELETE CASCADE,
+    created_at  TEXT    NOT NULL,
+    UNIQUE (channel, external_id)
+))sql"),
+        QStringLiteral("CREATE INDEX IF NOT EXISTS idx_identities_student ON identities(student_id)"),
+        QStringLiteral(R"sql(
+CREATE TABLE IF NOT EXISTS checkin_events (
+    id              INTEGER PRIMARY KEY AUTOINCREMENT,
+    channel         TEXT    NOT NULL,
+    session_id      INTEGER NOT NULL,
+    student_id      INTEGER NOT NULL,
+    status          TEXT    NOT NULL,
+    occurred_at     TEXT    NOT NULL,
+    received_at     TEXT    NOT NULL,
+    confidence      REAL    NOT NULL DEFAULT 1.0,
+    idempotency_key TEXT    NOT NULL DEFAULT '',
+    result          TEXT    NOT NULL DEFAULT 'accepted',
+    reason          TEXT    NOT NULL DEFAULT '',
+    evidence        TEXT    NOT NULL DEFAULT '{}'
+))sql"),
+        QStringLiteral("CREATE INDEX IF NOT EXISTS idx_events_session ON checkin_events(session_id)"),
+        QStringLiteral("CREATE INDEX IF NOT EXISTS idx_events_student ON checkin_events(student_id)"),
+        QStringLiteral("CREATE INDEX IF NOT EXISTS idx_events_occurred ON checkin_events(occurred_at)"),
+        // 幂等键唯一，但允许空串（人工补签不需要幂等键）
+        QStringLiteral("CREATE UNIQUE INDEX IF NOT EXISTS idx_events_idem ON checkin_events("
+                       "idempotency_key) WHERE idempotency_key <> ''"),
+        QStringLiteral(R"sql(
+CREATE TABLE IF NOT EXISTS integration_outbox (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    topic      TEXT    NOT NULL,
+    payload    TEXT    NOT NULL DEFAULT '{}',
+    status     TEXT    NOT NULL DEFAULT 'pending',
+    attempts   INTEGER NOT NULL DEFAULT 0,
+    last_error TEXT    NOT NULL DEFAULT '',
+    created_at TEXT    NOT NULL,
+    updated_at TEXT    NOT NULL DEFAULT ''
+))sql"),
+        QStringLiteral("CREATE INDEX IF NOT EXISTS idx_outbox_status ON integration_outbox(status)"),
+    };
+
+    for (const QString &sql : statements) {
+        QSqlQuery query(database);
+        if (!query.exec(sql)) {
+            if (errorMessage) {
+                *errorMessage = QStringLiteral("建表失败：") + query.lastError().text();
+            }
+            return false;
+        }
+    }
+
+    // ---- 增量补列：老库升级走这里，不写历史迁移脚本 ----
+    // 签到时间窗与教室在 v2.1 引入，旧库需要用 ALTER 补齐。
+    const QVector<QPair<QString, QString>> sessionColumns = {
+        {QStringLiteral("window_start"), QStringLiteral("TEXT NOT NULL DEFAULT ''")},
+        {QStringLiteral("window_end"), QStringLiteral("TEXT NOT NULL DEFAULT ''")},
+        {QStringLiteral("classroom_id"), QStringLiteral("INTEGER NOT NULL DEFAULT 0")},
+    };
+    for (const auto &column : sessionColumns) {
+        if (!ensureColumn(database, QStringLiteral("checkin_sessions"), column.first,
+                          column.second, errorMessage)) {
+            return false;
+        }
+    }
+    return true;
+}
+
+
+} // namespace ov

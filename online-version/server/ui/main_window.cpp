@@ -1,0 +1,600 @@
+#include "main_window.h"
+
+#include "api/api.h"
+#include "auth/session.h"
+#include "core/logging.h"
+#include "core/runtime.h"
+#include "database_browser.h"
+#include "data_pages.h"
+#include "db/database.h"
+#include "db/repository.h"
+#include "dialogs.h"
+#include "log_panel.h"
+#include "service_controller.h"
+#include "theme.h"
+#include "watchdog.h"
+
+#include <QApplication>
+#include <QClipboard>
+#include <QDesktopServices>
+#include <QDir>
+#include <QFileInfo>
+#include <QFrame>
+#include <QGridLayout>
+#include <QGroupBox>
+#include <QHBoxLayout>
+#include <QLabel>
+#include <QLineEdit>
+#include <QMessageBox>
+#include <QPushButton>
+#include <QSpinBox>
+#include <QStatusBar>
+#include <QTabWidget>
+#include <QTimer>
+#include <QElapsedTimer>
+#include <QUrl>
+#include <QVBoxLayout>
+
+namespace ov::ui {
+
+namespace {
+
+QString localAddress(quint16 port)
+{
+    return QStringLiteral("http://127.0.0.1:%1/").arg(port);
+}
+
+/// 总览页的统计卡：标题 + 大号数字 + 说明。
+QFrame *makeStatCard(const QString &title, const QString &hint, QLabel **valueLabel,
+                     QWidget *parent)
+{
+    auto *card = new QFrame(parent);
+    card->setObjectName(QStringLiteral("statCard"));
+    card->setMinimumHeight(88);
+
+    auto *layout = new QVBoxLayout(card);
+    layout->setContentsMargins(16, 12, 16, 12);
+    layout->setSpacing(2);
+
+    auto *titleLabel = new QLabel(title, card);
+    titleLabel->setStyleSheet(QStringLiteral("color:%1;font-size:12px;font-weight:600;")
+                                  .arg(QString::fromLatin1(theme::kInk2)));
+    layout->addWidget(titleLabel);
+
+    auto *value = new QLabel(QStringLiteral("—"), card);
+    value->setStyleSheet(QStringLiteral("color:%1;font-size:26px;font-weight:800;")
+                             .arg(QString::fromLatin1(theme::kInk)));
+    layout->addWidget(value);
+
+    auto *hintLabel = new QLabel(hint, card);
+    hintLabel->setStyleSheet(QStringLiteral("color:%1;font-size:11px;")
+                                 .arg(QString::fromLatin1(theme::kInk3)));
+    layout->addWidget(hintLabel);
+
+    if (valueLabel)
+        *valueLabel = value;
+    return card;
+}
+
+} // namespace
+
+MainWindow::MainWindow(const AppPaths &paths, const AppSettings &settings, int startTab,
+                       QWidget *parent)
+    : QMainWindow(parent)
+    , m_paths(paths)
+{
+    setWindowTitle(QStringLiteral("课堂签到小助手 · 服务端控制台 v%1")
+                       .arg(QString::fromLatin1(kAppVersion)));
+    resize(1320, 880);
+
+    m_controller = new ServiceController(paths, this);
+
+    QString error;
+    if (!m_controller->openDatabase(&error)) {
+        QMessageBox::critical(this, QStringLiteral("数据库打开失败"),
+                              error + QStringLiteral("\n\n请检查 data 目录权限，或用 --db 指定其他路径。"));
+    }
+
+    buildUi(settings);
+    wireController();
+    refreshAllPages();
+
+    if (startTab > 0 && startTab < m_tabs->count())
+        m_tabs->setCurrentIndex(startTab);
+
+    if (m_controller->databaseOpen() && settings.autoStartService) {
+        startService();
+    } else {
+        qInfo().noquote() << "控制台已就绪：请点击「一键启动服务」开始对外提供访问";
+    }
+
+    m_statusTimer = new QTimer(this);
+    m_statusTimer->setInterval(1000);
+    connect(m_statusTimer, &QTimer::timeout, this, &MainWindow::updateStatusBar);
+    m_statusTimer->start();
+
+    // 界面心跳：看门狗据此判断是否被卡住（详见 ui/watchdog.h）
+    auto *heartbeat = new QTimer(this);
+    heartbeat->setInterval(500);
+    connect(heartbeat, &QTimer::timeout, this, []() { UiWatchdog::instance().beat(); });
+    heartbeat->start();
+    UiWatchdog::instance().beat();
+    UiWatchdog::instance().start();
+    updateStatusBar();
+
+}
+
+MainWindow::~MainWindow()
+{
+    UiWatchdog::instance().stop();
+}
+
+void MainWindow::buildUi(const AppSettings &settings)
+{
+    auto *central = new QWidget(this);
+    auto *root = new QVBoxLayout(central);
+    root->setContentsMargins(14, 12, 14, 8);
+    root->setSpacing(10);
+
+    // ---------------- 顶部工具条 ----------------
+    auto *header = new QWidget(central);
+    header->setObjectName(QStringLiteral("card"));
+    auto *headerLayout = new QHBoxLayout(header);
+    headerLayout->setContentsMargins(16, 10, 14, 10);
+    headerLayout->setSpacing(10);
+
+    auto *brand = new QLabel(QStringLiteral("🛠"), header);
+    brand->setStyleSheet(QStringLiteral("font-size:20px;"));
+    headerLayout->addWidget(brand);
+
+    auto *titles = new QVBoxLayout;
+    titles->setSpacing(0);
+    auto *name = new QLabel(QStringLiteral("服务端控制台"), header);
+    name->setStyleSheet(QStringLiteral("font-size:14px;font-weight:800;"));
+    auto *sub = new QLabel(QStringLiteral("课堂签到小助手 · 正式发布版 v%1")
+                               .arg(QString::fromLatin1(kAppVersion)), header);
+    sub->setObjectName(QStringLiteral("hint"));
+    titles->addWidget(name);
+    titles->addWidget(sub);
+    headerLayout->addLayout(titles);
+    headerLayout->addSpacing(16);
+
+    auto *hostLabel = new QLabel(QStringLiteral("地址"), header);
+    hostLabel->setObjectName(QStringLiteral("hint"));
+    m_hostEdit = new QLineEdit(settings.host, header);
+    m_hostEdit->setFixedWidth(120);
+    m_hostEdit->setToolTip(QStringLiteral("0.0.0.0 表示监听全部网卡（手机同 WiFi 可访问）"));
+
+    auto *portLabel = new QLabel(QStringLiteral("端口"), header);
+    portLabel->setObjectName(QStringLiteral("hint"));
+    m_portSpin = new QSpinBox(header);
+    m_portSpin->setRange(1, 65535);
+    m_portSpin->setValue(settings.port);
+    m_portSpin->setFixedWidth(104);
+
+    headerLayout->addWidget(hostLabel);
+    headerLayout->addWidget(m_hostEdit);
+    headerLayout->addWidget(portLabel);
+    headerLayout->addWidget(m_portSpin);
+    headerLayout->addStretch(1);
+
+    m_startButton = new QPushButton(QStringLiteral("▶  一键启动服务"), header);
+    m_startButton->setObjectName(QStringLiteral("primary"));
+    m_startButton->setMinimumHeight(34);
+    m_stopButton = new QPushButton(QStringLiteral("■  停止"), header);
+    m_stopButton->setEnabled(false);
+    auto *browseButton = new QPushButton(QStringLiteral("打开浏览器"), header);
+    auto *copyButton = new QPushButton(QStringLiteral("复制地址"), header);
+    headerLayout->addWidget(m_startButton);
+    headerLayout->addWidget(m_stopButton);
+    headerLayout->addWidget(browseButton);
+    headerLayout->addWidget(copyButton);
+
+    root->addWidget(header);
+
+    // ---------------- 标签页 ----------------
+    m_tabs = new QTabWidget(central);
+    m_tabs->addTab(buildOverviewPage(), QStringLiteral("总览"));
+
+    m_logPanel = new LogPanel(m_tabs);
+    m_tabs->addTab(m_logPanel, QStringLiteral("运行日志"));
+
+    m_databasePage = new DatabaseBrowser(m_tabs);
+    m_tabs->addTab(m_databasePage, QStringLiteral("数据库"));
+
+    m_studentsPage = new StudentsPage(m_tabs);
+    m_tabs->addTab(m_studentsPage, QStringLiteral("学生"));
+
+    m_sessionsPage = new SessionsPage(m_tabs);
+    m_tabs->addTab(m_sessionsPage, QStringLiteral("场次"));
+
+    m_attendancePage = new AttendancePage(m_tabs);
+    m_tabs->addTab(m_attendancePage, QStringLiteral("考勤"));
+
+    m_usersPage = new UsersPage(m_tabs);
+    m_tabs->addTab(m_usersPage, QStringLiteral("用户"));
+
+    m_tabs->addTab(buildSettingsPage(), QStringLiteral("设置"));
+
+    root->addWidget(m_tabs, 1);
+    setCentralWidget(central);
+
+    // ---------------- 状态栏 ----------------
+    m_statusService = new QLabel(this);
+    m_statusRequests = new QLabel(this);
+    m_statusDb = new QLabel(this);
+    statusBar()->addWidget(m_statusService);
+    statusBar()->addWidget(new QLabel(QStringLiteral("   "), this));
+    statusBar()->addWidget(m_statusRequests);
+    statusBar()->addPermanentWidget(m_statusDb);
+
+    connect(m_startButton, &QPushButton::clicked, this, &MainWindow::startService);
+    connect(m_stopButton, &QPushButton::clicked, this, &MainWindow::stopService);
+    connect(browseButton, &QPushButton::clicked, this, &MainWindow::onOpenBrowser);
+    connect(copyButton, &QPushButton::clicked, this, &MainWindow::onCopyAddress);
+}
+
+QWidget *MainWindow::buildOverviewPage()
+{
+    auto *page = new QWidget(this);
+    auto *layout = new QVBoxLayout(page);
+    layout->setContentsMargins(14, 14, 14, 14);
+    layout->setSpacing(12);
+
+    auto *cards = new QHBoxLayout;
+    cards->setSpacing(12);
+    cards->addWidget(makeStatCard(QStringLiteral("学生人数"), QStringLiteral("在册学生"), &m_statStudents, page));
+    cards->addWidget(makeStatCard(QStringLiteral("考勤场次"), QStringLiteral("已记录场次"), &m_statSessions, page));
+    cards->addWidget(makeStatCard(QStringLiteral("考勤记录"), QStringLiteral("明细条数"), &m_statRecords, page));
+    cards->addWidget(makeStatCard(QStringLiteral("后台用户"), QStringLiteral("可登录账号"), &m_statUsers, page));
+    layout->addLayout(cards);
+
+    auto *row = new QHBoxLayout;
+    row->setSpacing(12);
+
+    auto *latestBox = new QGroupBox(QStringLiteral("最近一场签到"), page);
+    auto *latestLayout = new QVBoxLayout(latestBox);
+    m_overviewLatest = new QLabel(QStringLiteral("—"), latestBox);
+    m_overviewLatest->setWordWrap(true);
+    m_overviewLatest->setTextFormat(Qt::RichText);
+    latestLayout->addWidget(m_overviewLatest);
+    latestLayout->addStretch(1);
+    row->addWidget(latestBox, 1);
+
+    auto *serviceBox = new QGroupBox(QStringLiteral("服务运行状态"), page);
+    auto *serviceLayout = new QVBoxLayout(serviceBox);
+    m_overviewService = new QLabel(QStringLiteral("—"), serviceBox);
+    m_overviewService->setWordWrap(true);
+    m_overviewService->setTextFormat(Qt::RichText);
+    serviceLayout->addWidget(m_overviewService);
+    serviceLayout->addStretch(1);
+    row->addWidget(serviceBox, 1);
+
+    layout->addLayout(row);
+
+    auto *quick = new QGroupBox(QStringLiteral("快捷操作"), page);
+    auto *quickLayout = new QHBoxLayout(quick);
+    quickLayout->setSpacing(8);
+    auto *refreshBtn = new QPushButton(QStringLiteral("刷新数据"), quick);
+    auto *backupBtn = new QPushButton(QStringLiteral("备份数据库"), quick);
+    auto *logBtn = new QPushButton(QStringLiteral("查看日志"), quick);
+    auto *webBtn = new QPushButton(QStringLiteral("打开 Web 后台"), quick);
+    quickLayout->addWidget(refreshBtn);
+    quickLayout->addWidget(backupBtn);
+    quickLayout->addWidget(logBtn);
+    quickLayout->addWidget(webBtn);
+    quickLayout->addStretch(1);
+    layout->addWidget(quick);
+    layout->addStretch(1);
+
+    connect(refreshBtn, &QPushButton::clicked, this, &MainWindow::onRefreshOverview);
+    connect(backupBtn, &QPushButton::clicked, this, &MainWindow::onBackup);
+    connect(logBtn, &QPushButton::clicked, this, [this]() { m_tabs->setCurrentWidget(m_logPanel); });
+    connect(webBtn, &QPushButton::clicked, this, [this]() {
+        if (!m_controller->serviceRunning()) {
+            notify(this, QStringLiteral("服务未启动"),
+                   QStringLiteral("请先点「一键启动服务」，再打开 Web 后台。"));
+            return;
+        }
+        QDesktopServices::openUrl(QUrl(serviceUrl() + QStringLiteral("admin.html")));
+    });
+
+    return page;
+}
+
+QWidget *MainWindow::buildSettingsPage()
+{
+    auto *page = new QWidget(this);
+    auto *layout = new QHBoxLayout(page);
+    layout->setContentsMargins(14, 14, 14, 14);
+    layout->setSpacing(12);
+
+    auto *classBox = new QGroupBox(QStringLiteral("班级信息（显示在前台报告与导出文件名中）"), page);
+    auto *classLayout = new QVBoxLayout(classBox);
+    classLayout->setSpacing(8);
+
+    const auto addField = [&](const QString &label, QLineEdit **target) {
+        auto *row = new QHBoxLayout;
+        auto *name = new QLabel(label, classBox);
+        name->setFixedWidth(88);
+        auto *edit = new QLineEdit(classBox);
+        *target = edit;
+        row->addWidget(name);
+        row->addWidget(edit, 1);
+        classLayout->addLayout(row);
+    };
+    addField(QStringLiteral("班级名称"), &m_className);
+    addField(QStringLiteral("学期"), &m_classTerm);
+    addField(QStringLiteral("默认课程"), &m_classCourse);
+    addField(QStringLiteral("接龙说明"), &m_classTimeLabel);
+
+    auto *saveBtn = new QPushButton(QStringLiteral("保存设置"), classBox);
+    saveBtn->setObjectName(QStringLiteral("primary"));
+    classLayout->addWidget(saveBtn, 0, Qt::AlignLeft);
+    classLayout->addStretch(1);
+    layout->addWidget(classBox, 1);
+
+    auto *maintBox = new QGroupBox(QStringLiteral("运行与维护"), page);
+    auto *maintLayout = new QVBoxLayout(maintBox);
+    maintLayout->setSpacing(8);
+
+    auto *backupBtn = new QPushButton(QStringLiteral("备份数据库"), maintBox);
+    auto *purgeBtn = new QPushButton(QStringLiteral("清理过期登录凭证"), maintBox);
+    auto *openDataBtn = new QPushButton(QStringLiteral("打开数据目录"), maintBox);
+    auto *openLogBtn = new QPushButton(QStringLiteral("打开日志目录"), maintBox);
+    for (QPushButton *button : {backupBtn, purgeBtn, openDataBtn, openLogBtn})
+        maintLayout->addWidget(button);
+
+    auto *meta = new QLabel(QStringLiteral("数据库：%1\n静态目录：%2\n日志目录：%3")
+                                .arg(m_paths.dbPath, m_paths.webRoot, m_paths.logDir),
+                            maintBox);
+    meta->setObjectName(QStringLiteral("hint"));
+    meta->setWordWrap(true);
+    meta->setTextInteractionFlags(Qt::TextSelectableByMouse);
+    maintLayout->addWidget(meta);
+    maintLayout->addStretch(1);
+    layout->addWidget(maintBox, 1);
+
+    connect(saveBtn, &QPushButton::clicked, this, &MainWindow::onSaveSettings);
+    connect(backupBtn, &QPushButton::clicked, this, &MainWindow::onBackup);
+    connect(purgeBtn, &QPushButton::clicked, this, &MainWindow::onPurgeTokens);
+    connect(openDataBtn, &QPushButton::clicked, this, [this]() {
+        QDesktopServices::openUrl(QUrl::fromLocalFile(m_paths.dataDir));
+    });
+    connect(openLogBtn, &QPushButton::clicked, this, [this]() {
+        QDesktopServices::openUrl(QUrl::fromLocalFile(m_paths.logDir));
+    });
+
+    return page;
+}
+
+void MainWindow::wireController()
+{
+    connect(m_controller, &ServiceController::serviceStateChanged, this,
+            &MainWindow::onServiceStateChanged);
+    connect(m_controller, &ServiceController::databaseStateChanged, this, [this](bool) {
+        refreshAllPages();
+    });
+    connect(m_sessionsPage, &SessionsPage::attendanceRequested, this,
+            &MainWindow::onOpenAttendance);
+}
+
+void MainWindow::refreshAllPages()
+{
+    Repository *repository = m_controller->repository();
+    if (m_databasePage)
+        m_databasePage->setRepository(repository);
+    if (m_studentsPage)
+        m_studentsPage->setRepository(repository);
+    if (m_sessionsPage)
+        m_sessionsPage->setRepository(repository);
+    if (m_attendancePage)
+        m_attendancePage->setRepository(repository);
+    if (m_usersPage)
+        m_usersPage->setRepository(repository);
+
+    if (repository) {
+        if (m_className)
+            m_className->setText(repository->setting(QStringLiteral("class.name")));
+        if (m_classTerm)
+            m_classTerm->setText(repository->setting(QStringLiteral("class.term")));
+        if (m_classCourse)
+            m_classCourse->setText(repository->setting(QStringLiteral("class.course")));
+        if (m_classTimeLabel)
+            m_classTimeLabel->setText(repository->setting(QStringLiteral("class.timeLabel")));
+    }
+    onRefreshOverview();
+}
+
+QString MainWindow::serviceUrl() const
+{
+    if (m_controller->serviceRunning())
+        return localAddress(m_controller->servicePort());
+    return localAddress(static_cast<quint16>(m_portSpin->value()));
+}
+
+void MainWindow::startService()
+{
+    qInfo().noquote() << QStringLiteral("[ui] 启动服务：开始 %1").arg(UiWatchdog::stamp());
+    if (!m_controller->databaseOpen()) {
+        notify(this, QStringLiteral("无法启动"),
+               QStringLiteral("数据库未打开，请检查 data 目录后重启控制台。"));
+        return;
+    }
+
+    const QString host = m_hostEdit->text().trimmed();
+    const quint16 port = static_cast<quint16>(m_portSpin->value());
+
+    QString error;
+    if (!m_controller->startService(host, port, &error)) {
+        QMessageBox::critical(this, QStringLiteral("启动失败"),
+                              QStringLiteral("监听 %1:%2 失败：\n%3\n\n"
+                                             "常见原因：端口被占用，或地址格式不正确（可用 0.0.0.0）。")
+                                  .arg(host)
+                                  .arg(port)
+                                  .arg(error));
+        return;
+    }
+
+    // 记住本次使用的监听参数
+    AppSettings settings = AppSettings::load(m_paths);
+    settings.host = host;
+    settings.port = port;
+    settings.autoStartService = true;
+    settings.save(m_paths);
+}
+
+void MainWindow::stopService()
+{
+    qInfo().noquote() << QStringLiteral("[ui] 停止服务：开始 %1").arg(UiWatchdog::stamp());
+    m_controller->stopService();
+    qInfo().noquote() << QStringLiteral("[ui] 停止服务：结束 %1").arg(UiWatchdog::stamp());
+}
+
+void MainWindow::onServiceStateChanged(bool running)
+{
+    m_startButton->setEnabled(!running);
+    m_stopButton->setEnabled(running);
+    m_hostEdit->setEnabled(!running);
+    m_portSpin->setEnabled(!running);
+    updateStatusBar();
+    onRefreshOverview();
+}
+
+void MainWindow::updateStatusBar()
+{
+    const bool running = m_controller->serviceRunning();
+    m_statusService->setText(running
+                                 ? QStringLiteral("● 服务运行中 · %1").arg(serviceUrl())
+                                 : QStringLiteral("○ 服务未启动"));
+    m_statusService->setStyleSheet(
+        running ? QStringLiteral("color:%1;font-weight:700;").arg(QString::fromLatin1(theme::kLeafDeep))
+                : QStringLiteral("color:%1;").arg(QString::fromLatin1(theme::kInk3)));
+    m_statusRequests->setText(QStringLiteral("请求 %1 次 · 错误 %2 次")
+                                  .arg(ServerRuntime::instance().requestCount())
+                                  .arg(ServerRuntime::instance().errorCount()));
+    m_statusDb->setText(QStringLiteral("数据库：%1").arg(QFileInfo(m_paths.dbPath).fileName()));
+}
+
+void MainWindow::onRefreshOverview()
+{
+    Repository *repository = m_controller->repository();
+    if (!repository) {
+        m_statStudents->setText(QStringLiteral("—"));
+        m_statSessions->setText(QStringLiteral("—"));
+        m_statRecords->setText(QStringLiteral("—"));
+        m_statUsers->setText(QStringLiteral("—"));
+        m_overviewLatest->setText(QStringLiteral("数据库未打开"));
+        return;
+    }
+
+    const QJsonObject overview = repository->overview();
+    m_statStudents->setText(QString::number(overview.value(QStringLiteral("students")).toInt()));
+    m_statSessions->setText(QString::number(overview.value(QStringLiteral("sessions")).toInt()));
+    m_statRecords->setText(
+        QString::number(overview.value(QStringLiteral("attendanceRecords")).toInt()));
+    m_statUsers->setText(QString::number(overview.value(QStringLiteral("users")).toInt()));
+
+    const QJsonObject latest = overview.value(QStringLiteral("latestSession")).toObject();
+    if (latest.isEmpty()) {
+        m_overviewLatest->setText(QStringLiteral("还没有任何场次"));
+    } else {
+        m_overviewLatest->setText(
+            QStringLiteral("<b style='font-size:15px'>%1 %2</b><br/>"
+                           "到场 %3 / %4 人 · 出勤率 <b>%5%</b>")
+                .arg(latest.value(QStringLiteral("date")).toString(),
+                     latest.value(QStringLiteral("course")).toString())
+                .arg(latest.value(QStringLiteral("present")).toInt())
+                .arg(latest.value(QStringLiteral("total")).toInt())
+                .arg(latest.value(QStringLiteral("rate")).toDouble(), 0, 'f', 1));
+    }
+
+    const ServerRuntime &runtime = ServerRuntime::instance();
+    m_overviewService->setText(
+        QStringLiteral("状态：%1<br/>监听：%2<br/>已运行：%3<br/>"
+                       "请求 %4 次（错误 %5）<br/>版本：%6")
+            .arg(m_controller->serviceRunning() ? QStringLiteral("<b>运行中</b>")
+                                                : QStringLiteral("已停止"))
+            .arg(m_controller->serviceRunning()
+                     ? QStringLiteral("%1:%2").arg(m_controller->serviceHost()).arg(
+                           m_controller->servicePort())
+                     : QStringLiteral("—"))
+            .arg(QStringLiteral("%1 分钟").arg(runtime.uptimeSeconds() / 60))
+            .arg(runtime.requestCount())
+            .arg(runtime.errorCount())
+            .arg(QString::fromLatin1(kAppVersion)));
+}
+
+void MainWindow::onOpenBrowser()
+{
+    // ShellExecute 在个别环境下会阻塞数秒；埋点便于和看门狗日志对照定位
+    qInfo().noquote() << QStringLiteral("[ui] 打开浏览器：开始 %1").arg(UiWatchdog::stamp());
+    if (!m_controller->serviceRunning()) {
+        notify(this, QStringLiteral("服务未启动"),
+               QStringLiteral("请先点击「一键启动服务」。"));
+        return;
+    }
+    QDesktopServices::openUrl(QUrl(serviceUrl()));
+    qInfo().noquote() << QStringLiteral("[ui] 打开浏览器：结束 %1").arg(UiWatchdog::stamp());
+}
+
+void MainWindow::onCopyAddress()
+{
+    QGuiApplication::clipboard()->setText(serviceUrl());
+    statusBar()->showMessage(QStringLiteral("已复制：%1").arg(serviceUrl()), 2500);
+}
+
+void MainWindow::onBackup()
+{
+    qInfo().noquote() << QStringLiteral("[ui] 备份数据库：开始 %1").arg(UiWatchdog::stamp());
+    QString saved;
+    QString error;
+    if (!m_controller->backupDatabase(&saved, &error)) {
+        notify(this, QStringLiteral("备份失败"), error);
+        return;
+    }
+    notify(this, QStringLiteral("备份完成"), QStringLiteral("已保存到：\n") + saved);
+}
+
+void MainWindow::onPurgeTokens()
+{
+    if (!m_controller->databaseOpen())
+        return;
+    auth::SessionManager sessions(*m_controller->database());
+    const int removed = sessions.purgeExpiredTokens();
+    qInfo().noquote() << "清理过期登录凭证：" << removed << "条";
+    notify(this, QStringLiteral("清理完成"),
+           QStringLiteral("已删除 %1 条过期登录凭证").arg(removed));
+}
+
+void MainWindow::onSaveSettings()
+{
+    Repository *repository = m_controller->repository();
+    if (!repository)
+        return;
+
+    QString error;
+    const QVector<QPair<QString, QString>> items = {
+        {QStringLiteral("class.name"), m_className->text().trimmed()},
+        {QStringLiteral("class.term"), m_classTerm->text().trimmed()},
+        {QStringLiteral("class.course"), m_classCourse->text().trimmed()},
+        {QStringLiteral("class.timeLabel"), m_classTimeLabel->text().trimmed()},
+    };
+    for (const auto &item : items) {
+        if (!repository->setSetting(item.first, item.second, &error)) {
+            notify(this, QStringLiteral("保存失败"), error);
+            return;
+        }
+    }
+    qInfo().noquote() << "班级信息已更新";
+    statusBar()->showMessage(QStringLiteral("设置已保存"), 2500);
+}
+
+void MainWindow::onOpenAttendance(qint64 sessionId)
+{
+    m_attendancePage->reloadSessions();
+    m_attendancePage->selectSession(sessionId);
+    m_tabs->setCurrentWidget(m_attendancePage);
+}
+
+} // namespace ov::ui

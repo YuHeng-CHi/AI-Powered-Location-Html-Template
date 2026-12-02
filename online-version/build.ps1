@@ -1,6 +1,7 @@
 ﻿# 一键构建联网版后端（Qt6 + CMake + Ninja + MSVC）
 # 用法:  powershell -ExecutionPolicy Bypass -File build.ps1
 #        powershell -ExecutionPolicy Bypass -File build.ps1 -Clean -BuildDir build
+#        powershell -ExecutionPolicy Bypass -File build.ps1 -QtDir "D:\AAA_Software\Qt6\6.12.0\msvc2022_64"
 param(
     [string]$BuildDir = 'build',
     [string]$Config = 'Release',
@@ -13,13 +14,34 @@ $ErrorActionPreference = 'Stop'
 try { chcp 65001 | Out-Null; [Console]::OutputEncoding = [System.Text.Encoding]::UTF8 } catch { }
 $root = $PSScriptRoot
 
-if (-not $QtDir) {
-    $QtDir = 'D:\AAA_Software\Qt\6.12.0\msvc2022_64'
-}
-if (-not (Test-Path (Join-Path $QtDir 'lib\cmake\Qt6\Qt6Config.cmake'))) {
-    throw "找不到 Qt6：$QtDir。请用 -QtDir 指定 Qt 安装目录，或设置 CMAKE_PREFIX_PATH 环境变量。"
+function Test-QtDir([string]$dir) {
+    if (-not $dir) { return $false }
+    return (Test-Path (Join-Path $dir 'lib\cmake\Qt6\Qt6Config.cmake'))
 }
 
+# ---------- 自动探测 Qt6（不写死安装名，兼容 Qt / Qt6 两种目录） ----------
+if (-not (Test-QtDir $QtDir)) {
+    $candidates = New-Object System.Collections.Generic.List[string]
+    if ($env:CMAKE_PREFIX_PATH) { $candidates.Add($env:CMAKE_PREFIX_PATH) }
+    $candidates.Add('D:\AAA_Software\Qt6\6.12.0\msvc2022_64')
+    $candidates.Add('D:\AAA_Software\Qt\6.12.0\msvc2022_64')
+    foreach ($rootDir in @('D:\AAA_Software', 'C:\Qt')) {
+        Get-ChildItem $rootDir -Directory -Filter 'Qt*' -ErrorAction SilentlyContinue | ForEach-Object {
+            $qtInstall = $_.FullName
+            Get-ChildItem $qtInstall -Directory -ErrorAction SilentlyContinue | ForEach-Object {
+                Get-ChildItem $_.FullName -Directory -Filter 'msvc*' -ErrorAction SilentlyContinue | ForEach-Object {
+                    $candidates.Add($_.FullName)
+                }
+            }
+        }
+    }
+    $QtDir = $candidates | Select-Object -Unique | Where-Object { Test-QtDir $_ } | Select-Object -First 1
+}
+if (-not (Test-QtDir $QtDir)) {
+    throw ('找不到 Qt6：' + $QtDir + '。请用 -QtDir 指定 Qt 安装目录（需含 lib\cmake\Qt6\Qt6Config.cmake），或设置 CMAKE_PREFIX_PATH 环境变量。')
+}
+
+# ---------- 自动探测 Visual Studio 的 VsDevCmd.bat ----------
 if (-not $VsDevCmd) {
     $vswhere = 'C:\Program Files (x86)\Microsoft Visual Studio\Installer\vswhere.exe'
     if (Test-Path $vswhere) {
@@ -28,14 +50,19 @@ if (-not $VsDevCmd) {
     }
 }
 if (-not $VsDevCmd -or -not (Test-Path $VsDevCmd)) {
-    $candidates = @(
+    $vcCandidates = @(
         'C:\Program Files\Microsoft Visual Studio\18\Community\Common7\Tools\VsDevCmd.bat',
         'C:\Program Files\Microsoft Visual Studio\2022\Community\Common7\Tools\VsDevCmd.bat',
         'C:\Program Files\Microsoft Visual Studio\2022\Professional\Common7\Tools\VsDevCmd.bat',
         'C:\Program Files\Microsoft Visual Studio\2022\Enterprise\Common7\Tools\VsDevCmd.bat',
         'C:\Program Files (x86)\Microsoft Visual Studio\2022\BuildTools\Common7\Tools\VsDevCmd.bat'
     )
-    $VsDevCmd = $candidates | Where-Object { Test-Path $_ } | Select-Object -First 1
+    foreach ($base in @('D:\AAA_Software\VS', 'C:\Program Files\Microsoft Visual Studio', 'C:\Program Files (x86)\Microsoft Visual Studio')) {
+        Get-ChildItem $base -Directory -ErrorAction SilentlyContinue | ForEach-Object {
+            $vcCandidates += (Join-Path $_.FullName 'Common7\Tools\VsDevCmd.bat')
+        }
+    }
+    $VsDevCmd = $vcCandidates | Where-Object { Test-Path $_ } | Select-Object -First 1
 }
 if (-not $VsDevCmd) { throw '找不到 Visual Studio 的 VsDevCmd.bat，请用 -VsDevCmd 指定。' }
 
@@ -45,13 +72,20 @@ if ($Clean -and (Test-Path $buildPath)) {
 }
 New-Item -ItemType Directory -Force -Path $buildPath | Out-Null
 
+# Qt 自带 Ninja / CMake 可能不在 PATH：优先使用 Qt 安装目录里的工具
+$extraPath = Join-Path $QtDir 'bin'
+$qtInstallRoot = Split-Path (Split-Path $QtDir -Parent) -Parent
+foreach ($toolDir in @((Join-Path $qtInstallRoot 'Tools\Ninja'), (Join-Path $qtInstallRoot 'Tools\CMake\bin'))) {
+    if (Test-Path $toolDir) { $extraPath = $extraPath + ';' + $toolDir }
+}
+
 $cmakeArgs = '-S "' + $root + '" -B "' + $buildPath + '" -G Ninja -DCMAKE_BUILD_TYPE=' + $Config + ' -DCMAKE_PREFIX_PATH="' + $QtDir + '"'
-$cmdLine = 'call "' + $VsDevCmd + '" -arch=x64 -host_arch=x64 >nul 2>&1 && cmake ' + $cmakeArgs + ' && cmake --build "' + $buildPath + '"'
+$cmdLine = 'set "PATH=' + $extraPath + ';%PATH%" && call "' + $VsDevCmd + '" -arch=x64 -host_arch=x64 >nul 2>&1 && cmake ' + $cmakeArgs + ' && cmake --build "' + $buildPath + '"'
 Write-Host '[build] Qt     :' $QtDir
 Write-Host '[build] MSVC   :' $VsDevCmd
 Write-Host '[build] 构建目录:' $buildPath
 cmd /c $cmdLine
-if ($LASTEXITCODE -ne 0) { throw "构建失败（exit $LASTEXITCODE）" }
+if ($LASTEXITCODE -ne 0) { throw ("构建失败（exit $LASTEXITCODE）") }
 
 $exe = Join-Path $buildPath 'attendance_server.exe'
 if (-not (Test-Path $exe)) { throw "构建完成但未找到 $exe" }

@@ -3,12 +3,22 @@ build/
 build-*/
 out/
 
-# 运行时数据库（首次启动自动创建并写入种子数据）
+# 运行时数据库与配置（首次启动自动创建；种子数据由代码生成）
 data/*.db
 data/*.db-shm
 data/*.db-wal
 data/*.sqlite
 data/*.sqlite3
+data/config.json
+data/backups/
+
+# 运行日志
+logs/
+
+# 测试临时产物
+tests/tmp/
+tests/*.log
+tests/*.err
 
 # IDE / 临时
 .vs/

@@ -11,8 +11,8 @@
 (function () {
   const GLASS_KEY = "glassThemeOverride";
   const TOKEN_KEY = "ov.token";
-  const NEXT_PAGES = ["index.html"];
-  const CLASS_LABEL = "早八线代班";
+  // 允许登录后跳转的页面白名单（与 api.js 的 NEXT_PAGES 保持一致）
+  const NEXT_PAGES = ["index.html", "login.html", "admin.html"];
   const NETWORK_ERROR = "无法连接服务器，请确认后端已启动";
 
   /* 时段主题：只影响问候语与夜间玻璃（与 app.js 保持一致） */
@@ -95,9 +95,7 @@
         now.getDate() +
         "日 " +
         week +
-        " · " +
-        CLASS_LABEL +
-        " · 王老师</small>";
+        " · 课堂签到</small>";
     }
     applyGlassTheme();
   }
@@ -219,21 +217,24 @@
     });
   }
 
-  /* ---------------- 演示账号一键填入 ---------------- */
-  function bindDemoAccounts() {
-    document.querySelectorAll(".auth-demo-item").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        if (submitting) return;
-        const usernameEl = byId("username");
-        const passwordEl = byId("password");
-        if (!usernameEl || !passwordEl) return;
-        usernameEl.value = btn.dataset.user || "";
-        passwordEl.value = btn.dataset.pass || "";
-        showError("");
-        passwordEl.focus({ preventScroll: true });
-      });
-    });
-  }
+  /* ---------------- 演示账号一键填入（正式发布版已停用） ----------------
+     登录页不再暴露默认口令；账号由管理员在后台「后台用户」中创建与分发。
+     若确需临时排查，可解注释本函数与 boot() 中的调用，同时恢复 login.html 的
+     演示账号区块（详见 login.html 内的注释说明）。 */
+  // function bindDemoAccounts() {
+  //   document.querySelectorAll(".auth-demo-item").forEach((btn) => {
+  //     btn.addEventListener("click", () => {
+  //       if (submitting) return;
+  //       const usernameEl = byId("username");
+  //       const passwordEl = byId("password");
+  //       if (!usernameEl || !passwordEl) return;
+  //       usernameEl.value = btn.dataset.user || "";
+  //       passwordEl.value = btn.dataset.pass || "";
+  //       showError("");
+  //       passwordEl.focus({ preventScroll: true });
+  //     });
+  //   });
+  // }
 
   /* ---------------- 跳转目标（?next= 白名单） ---------------- */
   function resolveNext() {
@@ -332,7 +333,7 @@
     bindWeather();
     bindGlassSwitch();
     bindPasswordToggle();
-    bindDemoAccounts();
+    // bindDemoAccounts();   // 正式发布版：不提供演示账号一键填入
     bindForm();
     prefillRemember();
 

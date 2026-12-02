@@ -1,13 +1,13 @@
 /* ============================================================
-   app.js · 页面渲染与交互（深海蓝主题 · 手机优先 · 联网版）
+   app.js · 页面渲染与交互（深海蓝主题 · 手机优先 · 正式发布版）
    数据流：OV.api.report() → DATA → renderAll(data)
-           接口异常时回退 generateDataset(SEED)（本地演示兜底，页面不白屏）
+           接口异常时只提示错误并保留占位，不回退任何本地演示数据
    登录态：OV.api.requireAuth() 校验会话，顶栏展示当前用户；退出后回登录页
+   导出：CSV 由服务端生成（GET /api/export/report.csv），浏览器只负责下载
    ============================================================ */
 
 "use strict";
 
-let SEED = 20261127;
 let DATA = null;
 
 /* ---------------- 联网版顶栏 / 横幅 / 轻提示 ---------------- */
@@ -127,7 +127,7 @@ function bindGlassSwitch() {
       try { localStorage.setItem(GLASS_KEY, glassOverride); } catch (err) { /* 忽略 */ }
       applyGlassTheme();
       sync();
-      renderAll(DATA); // 图表文字颜色随主题重绘
+      if (DATA) renderAll(DATA); // 图表文字颜色随主题重绘
     });
   });
 }
@@ -139,7 +139,7 @@ function applyTimeTheme() {
   applyGlassTheme();
 
   const week = ["周日", "周一", "周二", "周三", "周四", "周五", "周六"][now.getDay()];
-  const className = (DATA && DATA.meta && DATA.meta.className) || "早八线代班";
+  const className = (DATA && DATA.meta && DATA.meta.className) || "课堂签到";
   document.getElementById("greeting").innerHTML =
     `${theme.greet}<small>${now.getMonth() + 1}月${now.getDate()}日 ${week} · ${className}</small>`;
 }
@@ -495,8 +495,8 @@ function bindRankSort() {
       const key = th.dataset.key;
       if (rankSort.key === key) rankSort.dir *= -1;
       else rankSort = { key, dir: -1 };
-      // 用全局 DATA：换演示数据 / 导入 CSV 后排序仍针对当前数据，而非启动时的旧对象
-      renderRank(DATA);
+      // 用全局 DATA：刷新数据后排序仍针对当前数据，而非启动时的旧对象
+      if (DATA) renderRank(DATA);
     });
   });
 }
@@ -539,64 +539,79 @@ function renderSummary(data, stats) {
     `全勤之星是 <b>${stats.bestStudent.name}</b>，连续签到 <b>${stats.bestStreak}</b> 次，值得表扬。`;
 }
 
-/* ---------------- 数据导入 / 导出 ---------------- */
-function exportCSV() {
-  const rows = [
-    ["日期", "课程", "应到", "实到", "迟到", "早退", "缺勤", "请假", "出勤率%"],
-    ...DATA.sessions.map((s) => [s.date, s.course, s.total, s.present, s.late, s.early, s.absent, s.leave || 0, s.rate]),
-    [],
-    ["学号", "姓名", "签到次数", "迟到次数", "出勤率%", "最长连续", "状态"],
-    ...DATA.students.map((s) => [s.studentNo || s.id, s.name, s.checkins, s.late, s.rate, s.streak, s.status]),
-  ];
-  const csv = "\ufeff" + rows.map((r) => r.join(",")).join("\r\n");
-  const blob = new Blob([csv], { type: "text/csv;charset=utf-8" });
-  const a = document.createElement("a");
-  a.href = URL.createObjectURL(blob);
-  a.download = `签到汇总_${DATA.meta.className}_${DATA.meta.generatedAt}.csv`;
-  a.click();
-  URL.revokeObjectURL(a.href);
-  ioMsg("CSV 已导出，用 Excel 打开就能看", false);
-}
-
-function importCSV(file) {
-  const reader = new FileReader();
-  reader.onload = () => {
+/* ---------------- 数据导出（服务端生成） ---------------- */
+/**
+ * 带鉴权头的下载：静态 <a href> 无法携带 Bearer token，必须用 fetch 取 Blob。
+ */
+async function downloadWithAuth(url, fallbackName) {
+  const api = ovApi();
+  const token = api && api.getToken ? api.getToken() : null;
+  const response = await fetch(url, {
+    headers: token ? { Authorization: "Bearer " + token } : {},
+    cache: "no-store",
+    credentials: "same-origin",
+  });
+  if (response.status === 401) {
+    const err = new Error("登录已失效，请重新登录");
+    err.status = 401;
+    throw err;
+  }
+  if (!response.ok) {
+    let message = "下载失败（HTTP " + response.status + "）";
     try {
-      const lines = String(reader.result).replace(/^\ufeff/, "").split(/\r?\n/).filter(Boolean);
-      const headerIdx = lines.findIndex((l) => l.startsWith("日期"));
-      if (headerIdx < 0) throw new Error("没找到场次表头（需要：日期,课程,应到,实到,…）");
-      const sessions = [];
-      for (let i = headerIdx + 1; i < lines.length; i++) {
-        const cols = lines[i].split(",");
-        if (cols.length < 4 || !cols[0] || cols[0] === "学号") break;
-        const [date, course, total, present, late, early, absent, leave] = cols;
-        const t = +total, p = +present;
-        if (!t || Number.isNaN(p)) continue;
-        // 合理性校验：实到不能超过应到
-        if (p > t) throw new Error(`${date} 的数据有问题：实到 ${p} 人超过了应到 ${t} 人`);
-        sessions.push({
-          date, course, total: t, present: p,
-          late: +late || 0, early: +early || 0, absent: +absent || 0, leave: +leave || 0,
-          rate: +(p / t * 100).toFixed(1),
-          weekday: (sessions.length % 5),
-          avgTime: "07:52",
-        });
-      }
-      if (!sessions.length) throw new Error("CSV 里没有有效的场次数据");
-      DATA.sessions = sessions;
-      DATA.meta.totalSessions = sessions.length;
-      DATA.meta.period = `${sessions[0].date} ~ ${sessions[sessions.length - 1].date}`;
-      // 导入的 CSV 只有场次数据：清掉接龙座位与最新场次信息，避免大卡/座位图继续显示旧数据
-      DATA.latest = null;
-      renderAll(DATA);
-      ioMsg(`已导入 ${sessions.length} 场（仅本地预览，不会写入服务器）；学生表仍为原有数据`, false);
-    } catch (err) {
-      ioMsg("导入失败：" + err.message, true);
-    }
-  };
-  reader.readAsText(file, "utf-8");
+      const data = await response.json();
+      if (data && data.message) message = data.message;
+    } catch (err) { /* 非 JSON 响应体 */ }
+    throw new Error(message);
+  }
+
+  const blob = await response.blob();
+  let name = fallbackName || "download.csv";
+  const disposition = response.headers.get("Content-Disposition") || "";
+  const utf8Name = /filename\*=UTF-8''([^;]+)/i.exec(disposition);
+  if (utf8Name) {
+    try { name = decodeURIComponent(utf8Name[1]); } catch (err) { /* 用回退名 */ }
+  }
+
+  const link = document.createElement("a");
+  link.href = URL.createObjectURL(blob);
+  link.download = name;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(link.href), 4000);
+  return name;
 }
 
+async function exportCSV() {
+  const api = ovApi();
+  if (!api) {
+    ioMsg("API 客户端未加载，无法导出", true);
+    return;
+  }
+  const btn = document.getElementById("btnExport");
+  if (btn && btn.disabled) return;
+  const label = btn ? btn.textContent : "";
+  if (btn) {
+    btn.disabled = true;
+    btn.textContent = "导出中…";
+  }
+  try {
+    const name = await downloadWithAuth("/api/export/report.csv", "签到汇总.csv");
+    ioMsg("CSV 已由服务端生成：" + name, false);
+  } catch (err) {
+    if (isUnauthorized(err)) {
+      api.redirectToLogin("index.html");
+      return;
+    }
+    ioMsg("导出失败：" + ((err && err.message) || "未知错误"), true);
+  } finally {
+    if (btn) {
+      btn.disabled = false;
+      btn.textContent = label || "导出汇总 CSV";
+    }
+  }
+}
 let ioMsgTimer = null;
 function ioMsg(text, isErr) {
   const el = document.getElementById("ioMsg");
@@ -614,7 +629,7 @@ function bindViewToggle() {
     document.body.classList.toggle("compact", compact);
     btnC.classList.toggle("active", compact);
     btnD.classList.toggle("active", !compact);
-    if (!compact) renderDetail(DATA, computeStats(DATA));
+    if (!compact && DATA) renderDetail(DATA, computeStats(DATA));
   }
   btnC.addEventListener("click", () => setView(true));
   btnD.addEventListener("click", () => setView(false));
@@ -667,11 +682,16 @@ function bindWeather() {
 /* ---------------- 启动（联网版） ---------------- */
 function bindIo() {
   document.getElementById("btnExport").addEventListener("click", exportCSV);
-  document.getElementById("fileImport").addEventListener("change", (e) => {
-    if (e.target.files[0]) importCSV(e.target.files[0]);
-    e.target.value = "";
-  });
+  // 正式发布版：浏览器端 CSV 导入已下线（importCSV 已移除）。
+  // 数据导入统一由后台管理 /admin.html 走服务端接口完成，避免出现「只改本地」的假数据。
   document.getElementById("btnReroll").addEventListener("click", refreshReport);
+}
+
+// 「后台管理」入口只对管理员显示
+function updateAdminLink(user) {
+  const link = document.getElementById("linkAdmin");
+  if (!link) return;
+  link.hidden = !(user && user.role === "admin");
 }
 
 function bindLogout() {
@@ -739,23 +759,16 @@ async function refreshReport() {
   }
 }
 
-// 接口失败（非 401）时的离线兜底：顶部横幅 + 本地演示数据，页面不白屏
-function fallbackToDemo(message) {
-  setNetStatus(false, "离线模式");
+// 接口失败（非 401）时：只提示错误，绝不使用本地伪造数据
+function showFailure(message) {
+  setNetStatus(false, "连接失败");
   showAlert(message, true);
-  DATA = generateDataset(SEED);
-  applyTimeTheme();
-  renderAll(DATA);
 }
 
 async function boot() {
-  // 1) 本地演示数据先就位：网络请求期间/失败时页面都不白屏
-  DATA = generateDataset(SEED);
   const api = ovApi();
-  const cachedUser = api && api.getUser ? api.getUser() : null;
-  if (cachedUser) renderTopbar(cachedUser);
 
-  // 2) 与数据无关的 UI 绑定（主题/天气/玻璃/视图/排序/导入导出/退出/resize）
+  // 与数据无关的 UI 绑定（主题 / 天气 / 玻璃 / 视图 / 排序 / 导出 / 退出 / resize）
   applyTimeTheme();
   buildSkyDecor();
   bindWeather();
@@ -767,48 +780,53 @@ async function boot() {
   bindResize();
 
   if (!api) {
-    fallbackToDemo("未加载 API 客户端，已切换到本地演示数据（离线模式）");
+    setNetStatus(false, "脚本缺失");
+    showAlert("前端脚本未正确加载（api.js 缺失），请检查部署文件。", true);
     return;
   }
 
-  // 3) 登录态校验：未登录/失效时 requireAuth 内部已 location.replace 到登录页
+  // 先用缓存的用户信息填充顶栏，避免登录校验期间顶栏空白
+  const cachedUser = api.getUser ? api.getUser() : null;
+  if (cachedUser) {
+    renderTopbar(cachedUser);
+    updateAdminLink(cachedUser);
+  }
+
+  // 登录态校验：未登录 / 失效时 requireAuth 内部已跳转登录页
+  let user;
   try {
-    const user = await api.requireAuth();
-    renderTopbar(user);
+    user = await api.requireAuth();
   } catch (err) {
-    if (isUnauthorized(err)) return; // 正在跳转登录页，不再渲染业务数据
-    fallbackToDemo("无法连接服务器，已切换到本地演示数据（离线模式）");
+    if (isUnauthorized(err)) return;
+    showFailure("无法连接服务器：" + ((err && err.message) || "网络异常") +
+      "。请确认后端已启动后刷新页面。");
     return;
   }
+  renderTopbar(user);
+  updateAdminLink(user);
 
-  // 4) 拉取服务端报告；失败（非 401）进入离线兜底
+  // 拉取服务端报告：失败只提示，不回退演示数据
   setNetStatus(true, "正在同步…");
   try {
     const data = await api.report();
-    if (!validDataset(data)) throw new Error("服务端数据格式异常");
+    if (!validDataset(data)) throw new Error("服务端返回的数据结构异常");
     DATA = data;
     hideAlert();
     setNetStatus(true, "服务端已同步");
     applyTimeTheme();
+    renderAll(DATA);
   } catch (err) {
     if (isUnauthorized(err)) {
       api.redirectToLogin("index.html");
       return;
     }
-    fallbackToDemo("无法连接服务器，已切换到本地演示数据（离线模式）");
-    return;
+    showFailure("无法加载签到数据：" + ((err && err.message) || "未知错误"));
   }
-
-  renderAll(DATA);
 }
-
 document.addEventListener("DOMContentLoaded", () => {
   boot().catch((err) => {
     console.error("[OV] 启动失败", err);
-    try {
-      fallbackToDemo("启动失败，已切换到本地演示数据（离线模式）");
-    } catch (inner) {
-      console.error("[OV] 兜底渲染失败", inner);
-    }
+    setNetStatus(false, "启动失败");
+    showAlert("页面初始化失败：" + ((err && err.message) || "未知错误") + "，请刷新重试。", true);
   });
 });
