@@ -51,7 +51,10 @@ const url = String(args.url || 'about:blank');
 const width = Number(args.width || 1440);
 const height = Number(args.height || 900);
 const mobile = !!args.mobile;
-const expr = String(args.expr || 'document.title');
+let expr = String(args.expr || 'document.title');
+if (args['expr-file']) {
+  expr = fs.readFileSync(String(args['expr-file']), 'utf8');
+}
 const login = args.login ? String(args.login) : '';
 
 async function main() {

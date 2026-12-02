@@ -8,6 +8,8 @@
   "use strict";
 
   let state, $, $$, esc, fmtTime, req, toast, errorText;
+  // 日志轮询定时器（原在 admin.js，拆分后由本模块自持）
+  let logTimer = null;
 
   function init(ctx) {
     state = ctx.state;

@@ -80,9 +80,9 @@
     wps: loadWpsForms,
     users: loadUsers,
     io: function () { /* 纯静态表单 */ },
-    database: loadDatabase,
-    logs: startLogPolling,
-    audit: loadAudit,
+    database: () => diag.loadDatabase(),
+    logs: () => diag.startLogPolling(),
+    audit: () => diag.loadAudit(),
     settings: loadSettings,
   };
 
@@ -1296,7 +1296,7 @@
       state.db.offset += state.db.limit;
       Promise.resolve(diag.loadTableRows()).catch((err) => toast(errorText(err), "err"));
     });
-    $("btnRunSql").addEventListener("click", runSql);
+    $("btnRunSql").addEventListener("click", diag.runSql);
 
     // 日志
     $("btnLogPause").addEventListener("click", () => {
@@ -1331,7 +1331,7 @@
     });
   }
 
-  $("[data-download]").forEach((link) => {
+    $$("[data-download]").forEach((link) => {
       link.addEventListener("click", (event) => {
         event.preventDefault();
         download(link.getAttribute("href"), link.dataset.download + ".csv");
@@ -1404,6 +1404,8 @@
   document.addEventListener("DOMContentLoaded", () => {
     boot().catch((err) => {
       console.error("[admin] 启动失败", err);
+      // 便于自动化排查：把堆栈挂到 window，页面顶部也会提示
+      window.__bootError = err && err.stack ? String(err.stack) : String(err);
       showAlert("后台初始化失败：" + errorText(err), true);
     });
   });
