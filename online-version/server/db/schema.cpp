@@ -193,7 +193,7 @@ CREATE TABLE IF NOT EXISTS attendance_records (
     id         INTEGER PRIMARY KEY AUTOINCREMENT,
     session_id INTEGER NOT NULL REFERENCES checkin_sessions(id) ON DELETE CASCADE,
     student_id INTEGER NOT NULL REFERENCES students(id) ON DELETE CASCADE,
-    status     TEXT    NOT NULL CHECK (status IN ('present', 'late', 'early', 'absent', 'leave')),
+    status     TEXT    NOT NULL,
     UNIQUE (session_id, student_id)
 ))sql"),
         QStringLiteral("CREATE INDEX IF NOT EXISTS idx_attendance_session ON attendance_records(session_id)"),
@@ -407,6 +407,42 @@ CREATE TABLE IF NOT EXISTS wps_forms (
                 if (!q.exec(sql)) {
                     if (errorMessage)
                         *errorMessage = QStringLiteral("升级场次表失败：") + q.lastError().text();
+                    return false;
+                }
+            }
+        }
+    }
+
+    // 「特殊情况」状态让旧的 status CHECK 失效：重建一次明细表
+    {
+        QSqlQuery flagQuery(database);
+        bool migrated = false;
+        if (flagQuery.exec(QStringLiteral(
+                "SELECT value FROM settings WHERE key = 'migrate.special_status'"))
+            && flagQuery.next())
+            migrated = true;
+        if (!migrated) {
+            const QStringList ddl = {
+                QStringLiteral("CREATE TABLE IF NOT EXISTS attendance_records_new ("
+                               "id INTEGER PRIMARY KEY AUTOINCREMENT, "
+                               "session_id INTEGER NOT NULL REFERENCES checkin_sessions(id) ON DELETE CASCADE, "
+                               "student_id INTEGER NOT NULL REFERENCES students(id) ON DELETE CASCADE, "
+                               "status TEXT NOT NULL, UNIQUE (session_id, student_id))"),
+                QStringLiteral("INSERT OR IGNORE INTO attendance_records_new "
+                               "(id, session_id, student_id, status) "
+                               "SELECT id, session_id, student_id, status FROM attendance_records"),
+                QStringLiteral("DROP TABLE attendance_records"),
+                QStringLiteral("ALTER TABLE attendance_records_new RENAME TO attendance_records"),
+                QStringLiteral("CREATE INDEX IF NOT EXISTS idx_attendance_session ON attendance_records(session_id)"),
+                QStringLiteral("CREATE INDEX IF NOT EXISTS idx_attendance_student ON attendance_records(student_id)"),
+                QStringLiteral("INSERT OR REPLACE INTO settings(key, value) "
+                               "VALUES('migrate.special_status', '1')"),
+            };
+            for (const QString &sql : ddl) {
+                QSqlQuery q(database);
+                if (!q.exec(sql)) {
+                    if (errorMessage)
+                        *errorMessage = QStringLiteral("升级考勤明细表失败：") + q.lastError().text();
                     return false;
                 }
             }

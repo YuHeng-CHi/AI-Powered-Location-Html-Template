@@ -21,6 +21,7 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <algorithm>
 #include <QRandomGenerator>
 
 namespace ov {
@@ -319,7 +320,8 @@ HttpResponse handleWpsWebhook(const ApiContext &context, const HttpRequest &requ
 
     // 新表单只有一个「打卡人信息」字段：学号或姓名都行；解析失败也先落暂存，
     // 老师能在看板上看到「查无此人」的记录再手动处理。
-    QString person = pickWpsField(fields, {QStringLiteral("打卡人信息"),
+    QString person = pickWpsField(fields, {QStringLiteral("打卡信息"),
+                                           QStringLiteral("打卡人信息"),
                                            QStringLiteral("签到人"),
                                            QStringLiteral("打卡人"),
                                            QStringLiteral("姓名")});
@@ -347,9 +349,16 @@ HttpResponse handleWpsWebhook(const ApiContext &context, const HttpRequest &requ
             QStringLiteral("formid"), QStringLiteral("creatorid"), QStringLiteral("creatorname"),
             QStringLiteral("aid"), QStringLiteral("label"), QStringLiteral("name"),
             QStringLiteral("value"), QStringLiteral("answer"), QStringLiteral("content"),
-            QStringLiteral("text")};
+            QStringLiteral("text"), QStringLiteral("eventts"), QStringLiteral("messagets"),
+            QStringLiteral("ts")};
         const auto usable = [&](const QString &key, const QString &value) {
             if (value.trimmed().isEmpty() || statusWords.contains(value.trimmed()))
+                return false;
+            // 13 位毫秒时间戳（eventTs/messageTs）绝不能被当成打卡人
+            const QString trimmedValue = value.trimmed();
+            if (trimmedValue.size() >= 11
+                && std::all_of(trimmedValue.begin(), trimmedValue.end(),
+                               [](QChar ch) { return ch.isDigit(); }))
                 return false;
             if (technicalKeys.contains(key.toLower()))
                 return false;

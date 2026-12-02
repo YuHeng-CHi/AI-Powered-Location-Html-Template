@@ -67,6 +67,8 @@ int statusRank(const QString &status)
         return 2;
     if (status == QLatin1String("leave"))
         return 1;
+    if (status == QLatin1String("special"))
+        return 1;
     return 0; // absent
 }
 
