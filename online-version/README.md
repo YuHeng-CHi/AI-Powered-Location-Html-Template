@@ -526,6 +526,33 @@ Authorization: Bearer <管理员 token 或带 wps:pull 的机器凭证>
 「补录历史场次（忽略签到时间窗）」勾选后才会带 `force: true`，且需要管理员权限
 （或 `checkin:force` 作用域），不会偷偷绕过策略。
 
+### 模板与脚本（WPS 没有开放接口，能自动的都做了）
+
+| 文件 | 作用 |
+| --- | --- |
+| `docs/wps-form-template.md` | 表单模板规范：5 道题、题型、选项、必填、建表设置 |
+| `docs/wps-form-template.csv` | 示例导出格式，可直接用来试导入 |
+| `scripts/wps-form.ps1` | 一键准备：题目清单复制到剪贴板 + 打开 WPS 表单创建页 |
+| `scripts/wps-sync.ps1` | 一键入库：找最新导出 CSV → 调导入接口；`-Watch` 常驻监听 |
+
+```powershell
+# 1) 建表单：复制清单 + 打开 WPS 表单页，照着粘，约 1 分钟
+powershell -ExecutionPolicy Bypass -File scripts\wps-form.ps1
+
+# 2) 收数据：WPS 后台导出 CSV 后，一条命令入库
+powershell -ExecutionPolicy Bypass -File scripts\wps-sync.ps1 -Csv 导出.csv -SessionId 31
+
+# 3) 常驻：每 15 秒看一次 Downloads 里最新的 CSV，有更新就自动入库
+powershell -ExecutionPolicy Bypass -File scripts\wps-sync.ps1 -Watch
+```
+
+`wps-sync.ps1` 会自己从 CSV 第一行猜日期并匹配当天场次；匹配不到会提示用 `-SessionId` 指定。
+补录历史场次加 `-Force`。重复同步是安全的（幂等键 `wps-<日期>-<学号>`）。
+
+> 关于「全自动」的边界：WPS 表单没有对外开放 API，
+> **创建表单**和**下载数据**这两步必须经过 WPS 网页。
+> 脚本能覆盖的是「建表前的准备」和「拿到文件后的入库」，
+> 中间那次点击浏览器导出省不掉。要做到零点击，只能走 WPS 开放平台授权或浏览器自动化。
 ### 幂等：可以反复导入
 
 幂等键是 `wps-<场次日期>-<学号>`，所以：
