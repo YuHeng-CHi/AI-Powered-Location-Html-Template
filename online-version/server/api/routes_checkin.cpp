@@ -294,11 +294,30 @@ HttpResponse handleWpsWebhook(const ApiContext &context, const HttpRequest &requ
                        {QStringLiteral("ok"), true}});
     }
     if (person.isEmpty()) {
-        qWarning().noquote() << "wps webhook: 推送里找不到打卡人信息，原始报文："
+        // 表单字段名可能是自定义的（如「打卡签到but奶龙版」），
+        // 此时拿第一个不像状态的值当打卡人，仍然落暂存让老师认领——
+        // 绝不能因为认不出字段就拒收，数据丢了没法补。
+        static const QStringList statusWords = {
+            QStringLiteral("已到"), QStringLiteral("迟到"), QStringLiteral("早退"),
+            QStringLiteral("请假"), QStringLiteral("缺勤"), QStringLiteral("正常"),
+            QStringLiteral("出席"), QStringLiteral("未到")};
+        for (auto it = fields.constBegin(); it != fields.constEnd(); ++it) {
+            const QString value = it.value().trimmed();
+            if (value.isEmpty() || statusWords.contains(value))
+                continue;
+            if (it.key().contains(QStringLiteral("状态")) || it.key().contains(QStringLiteral("考勤")))
+                continue;
+            person = value;
+            qInfo().noquote() << "wps webhook: 字段名未识别，暂用第一个非状态值作为打卡人：" << value;
+            break;
+        }
+    }
+    if (person.isEmpty()) {
+        qWarning().noquote() << "wps webhook: 推送里找不到任何可用字段，原始报文："
                              << QString::fromUtf8(
                                     QJsonDocument(body).toJson(QJsonDocument::Compact))
                                     .left(500);
-        return badRequest(QStringLiteral("推送数据里找不到「打卡人信息」字段"));
+        return badRequest(QStringLiteral("推送数据为空"));
     }
 
     const QString statusText = pickWpsField(fields, {QStringLiteral("本次考勤"),
