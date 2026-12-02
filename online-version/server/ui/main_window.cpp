@@ -490,6 +490,7 @@ QWidget *MainWindow::buildSettingsPage()
     addField(QStringLiteral("学期"), &m_classTerm);
     addField(QStringLiteral("默认课程"), &m_classCourse);
     addField(QStringLiteral("接龙说明"), &m_classTimeLabel);
+    addField(QStringLiteral("报告访问口令"), &m_accessCode);
 
     auto *seedRow = new QHBoxLayout;
     auto *seedName = new QLabel(QStringLiteral("新建场次初始状态"), classBox);
@@ -612,6 +613,8 @@ void MainWindow::refreshAllPages()
             m_classCourse->setText(repository->setting(QStringLiteral("class.course")));
         if (m_classTimeLabel)
             m_classTimeLabel->setText(repository->setting(QStringLiteral("class.timeLabel")));
+        if (m_accessCode)
+            m_accessCode->setText(repository->setting(QStringLiteral("site.accessCode")));
         refreshWpsForms();
         if (m_seedStatusBox) {
             const QString seed = repository->setting(QStringLiteral("session.defaultStatus"),
@@ -1338,6 +1341,8 @@ void MainWindow::onSaveSettings()
         {QStringLiteral("class.term"), m_classTerm->text().trimmed()},
         {QStringLiteral("class.course"), m_classCourse->text().trimmed()},
         {QStringLiteral("class.timeLabel"), m_classTimeLabel->text().trimmed()},
+        {QStringLiteral("site.accessCode"),
+         m_accessCode ? m_accessCode->text().trimmed() : QString()},
         {QStringLiteral("session.defaultStatus"),
          m_seedStatusBox ? m_seedStatusBox->currentData().toString() : QStringLiteral("present")},
     };

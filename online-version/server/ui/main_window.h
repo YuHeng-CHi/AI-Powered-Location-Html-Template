@@ -107,6 +107,7 @@ private:
     QLineEdit *m_classTerm = nullptr;
     QLineEdit *m_classCourse = nullptr;
     QLineEdit *m_classTimeLabel = nullptr;
+    QLineEdit *m_accessCode = nullptr;
     QComboBox *m_siteModeBox = nullptr;
     QComboBox *m_seedStatusBox = nullptr;
 
