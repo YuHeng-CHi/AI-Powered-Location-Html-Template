@@ -274,10 +274,13 @@ HttpResponse handleWpsWebhook(const ApiContext &context, const HttpRequest &requ
 
     // 新表单只有一个「打卡人信息」字段：学号或姓名都行；解析失败也先落暂存，
     // 老师能在看板上看到「查无此人」的记录再手动处理。
-    const QString person = pickWpsField(fields, {QStringLiteral("打卡人信息"),
-                                                QStringLiteral("签到人"),
-                                                QStringLiteral("打卡人"),
-                                                QStringLiteral("姓名")});
+    QString person = pickWpsField(fields, {QStringLiteral("打卡人信息"),
+                                           QStringLiteral("签到人"),
+                                           QStringLiteral("打卡人"),
+                                           QStringLiteral("姓名")});
+    // 兼容旧表单：没有「打卡人信息」时退回学号字段
+    if (person.isEmpty())
+        person = pickWpsField(fields, {QStringLiteral("学号"), QStringLiteral("studentNo")});
 
     // 探活请求（没有任何答案字段）：返回 200，让 WPS 认为地址可达
     if (fields.isEmpty()) {

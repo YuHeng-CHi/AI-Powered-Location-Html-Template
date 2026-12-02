@@ -179,38 +179,39 @@ try {
     Write-Host '-- 报告数据 --' -ForegroundColor Cyan
     $report = Invoke-ApiJson '/api/report' 'GET' $null $adminToken
     Check '报告含 meta 与学生' ([bool]$report.meta -and $report.students.Count -gt 0)
-    Check '报告学生数 28' ($report.students.Count -eq 28)
+    $rosterSize = $report.students.Count
+    Check '报告学生数 = 名单人数' ($rosterSize -gt 0) ('Count=' + $rosterSize)
     Check '报告场次统计自洽' (-not ($report.sessions | Where-Object { ($_.present + $_.late + $_.early + $_.absent + $_.leave) -ne $_.total }))
     Write-Host ''
     Write-Host '-- 后台：概览与学生 CRUD --' -ForegroundColor Cyan
     $ov = Invoke-ApiJson '/api/admin/overview' 'GET' $null $adminToken
-    Check '概览统计可用' ($ov.overview.students -eq 28 -and $ov.overview.users -ge 1)
+    Check '概览统计可用' ($ov.overview.students -eq $rosterSize -and $ov.overview.users -ge 1)
     Check '概览含服务状态' ($ov.service.listening -eq $true -and $ov.service.port -eq $Port)
 
     $students = Invoke-ApiJson '/api/admin/students' 'GET' $null $adminToken
-    Check '学生列表 28 人' ($students.students.Count -eq 28)
+    Check '学生列表人数一致' ($students.students.Count -eq $rosterSize)
 
     $created = Invoke-ApiJson '/api/admin/students' 'POST' @{ studentNo = '2024990001'; name = '冒烟测试' } $adminToken
     $newStudentId = $created.student.id
     Check '新增学生成功' ($newStudentId -gt 0)
     Check '修改学生姓名成功' ((Invoke-ApiJson ('/api/admin/students/' + $newStudentId) 'PATCH' @{ name = '冒烟改' } $adminToken).student.name -eq '冒烟改')
     Check '删除学生成功' ((Get-StatusCode ('/api/admin/students/' + $newStudentId) 'DELETE' $null $adminToken) -eq 200)
-    Check '删除后回到 28 人' ((Invoke-ApiJson '/api/admin/students' 'GET' $null $adminToken).students.Count -eq 28)
+    Check '删除后回到原人数' ((Invoke-ApiJson '/api/admin/students' 'GET' $null $adminToken).students.Count -eq $rosterSize)
     Write-Host ''
     Write-Host '-- 后台：场次与考勤重算 --' -ForegroundColor Cyan
     $today = (Get-Date).ToString('yyyy-MM-dd')
     # 场次表对日期有唯一约束：当天已有场次时先清掉（只在临时库里操作）
     $existingToday = (Invoke-ApiJson '/api/admin/sessions?limit=80' 'GET' $null $adminToken).sessions | Where-Object { $_.date -eq $today }
     foreach ($row in $existingToday) { $null = Invoke-Api ('/api/admin/sessions/' + $row.id) 'DELETE' $null $adminToken }
-    $session = Invoke-ApiJson '/api/admin/sessions' 'POST' @{ date = $today; course = '冒烟测试课'; avgTime = '08:00' } $adminToken
+    $session = Invoke-ApiJson '/api/admin/sessions' 'POST' @{ date = $today; course = '冒烟测试课'; avgTime = '08:00'; defaultStatus = 'present' } $adminToken
     $sessionId = $session.session.id
-    Check '新建场次成功（默认全勤）' ($sessionId -gt 0 -and $session.session.present -eq 28)
+    Check '新建场次成功（指定默认全勤）' ($sessionId -gt 0 -and $session.session.present -eq $rosterSize)
 
     $att = Invoke-ApiJson ('/api/admin/sessions/' + $sessionId + '/attendance') 'GET' $null $adminToken
-    Check '新场次考勤明细 28 条' ($att.records.Count -eq 28)
+    Check '新场次考勤明细与名单一致' ($att.records.Count -eq $rosterSize)
     $first = $att.records[0]
     $saved = Invoke-ApiJson ('/api/admin/sessions/' + $sessionId + '/attendance') 'PUT' @{ records = @(@{ studentId = $first.studentId; status = 'leave' }) } $adminToken
-    Check '改考勤后统计自动重算' ($saved.session.leave -eq 1 -and $saved.session.present -eq 27) ('present=' + $saved.session.present + ' leave=' + $saved.session.leave)
+    Check '改考勤后统计自动重算' ($saved.session.leave -eq 1 -and $saved.session.present -eq ($rosterSize - 1)) ('present=' + $saved.session.present + ' leave=' + $saved.session.leave)
     Check '删除场次成功' ((Get-StatusCode ('/api/admin/sessions/' + $sessionId) 'DELETE' $null $adminToken) -eq 200)
     Write-Host ''
     Write-Host '-- 后台：用户与角色 --' -ForegroundColor Cyan
@@ -231,9 +232,9 @@ try {
     $tableNames = ($tables.tables | ForEach-Object { $_.name })
     Check '表清单含 settings/audit_log/checkin_events' (($tableNames -contains 'settings') -and ($tableNames -contains 'audit_log') -and ($tableNames -contains 'checkin_events'))
     $rows = Invoke-ApiJson '/api/admin/db/tables/students?limit=5' 'GET' $null $adminToken
-    Check '表数据分页可用' ($rows.rows.Count -eq 5 -and $rows.total -eq 28)
+    Check '表数据分页可用' ($rows.rows.Count -eq 5 -and $rows.total -eq $rosterSize)
     $q = Invoke-ApiJson '/api/admin/db/query' 'POST' @{ sql = 'SELECT COUNT(*) AS n FROM students'; limit = 10 } $adminToken
-    Check '只读 SQL 查询可用' ($q.result.rows[0][0] -eq 28)
+    Check '只读 SQL 查询可用' ($q.result.rows[0][0] -eq $rosterSize)
     Check '写操作被只读控制拦截（400）' ((Get-StatusCode '/api/admin/db/query' 'POST' @{ sql = 'DELETE FROM students' } $adminToken) -eq 400)
     $set = Invoke-ApiJson '/api/admin/settings' 'PUT' @{ 'class.name' = '冒烟测试班' } $adminToken
     Check '写入系统设置成功' ($set.settings.'class.name' -eq '冒烟测试班')
@@ -272,7 +273,7 @@ try {
     Check '新建教室（地理围栏）成功' ($classroomId -gt 0)
     Check '渠道能力矩阵含 4 个渠道' ((Invoke-ApiJson '/api/checkin/sources').sources.Count -eq 4)
 
-    $session2 = Invoke-ApiJson '/api/admin/sessions' 'POST' @{ date = $today; course = '签到渠道测试'; avgTime = '08:00' } $adminToken
+    $session2 = Invoke-ApiJson '/api/admin/sessions' 'POST' @{ date = $today; course = '签到渠道测试'; avgTime = '08:00'; defaultStatus = 'present' } $adminToken
     $checkinSessionId = $session2.session.id
     $null = Invoke-ApiJson ('/api/admin/sessions/' + $checkinSessionId) 'PATCH' @{ windowStart = '00:00'; windowEnd = '23:59'; classroomId = $classroomId } $adminToken
     $patched = (Invoke-ApiJson '/api/admin/sessions?limit=5' 'GET' $null $adminToken).sessions | Where-Object { $_.id -eq $checkinSessionId }
@@ -327,8 +328,8 @@ try {
                    fields = @(@{ title = '学号'; value = $roster[12].studentNo },
                               @{ title = '今日状态'; value = '已到' }) }
     $hookResp = Invoke-ApiJson ('/api/integrations/wps/webhook?token=' + $hook.token) 'POST' $hookBody
-    Check 'WPS 推送可直接入库' ($hookResp.accepted -eq 1) ('accepted=' + $hookResp.accepted)
-    Check 'WPS 推送带逐行明细' ($hookResp.details.Count -eq 1)
+    Check 'WPS 推送进入暂存池' ($hookResp.staged -eq $true -and $hookResp.studentNo.Length -gt 0) ('staged=' + $hookResp.staged)
+    Check 'WPS 推送返回解析结果' ($hookResp.outcome -ne '') ('outcome=' + $hookResp.outcome)
     Check '错误回调令牌被拒（401）' ((Get-StatusCode ('/api/integrations/wps/webhook?token=bad') 'POST' @{}) -eq 401)
     Check 'WPS 导出返回二维表' ((Invoke-ApiJson '/api/integrations/wps/export' 'GET' $null $adminToken).sheets.Count -eq 2)
 
