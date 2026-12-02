@@ -314,8 +314,10 @@ main {
 /* 入场动画 */
 .reveal {
   opacity: 0;
-  transform: translateY(18px);
-  animation: reveal-up 0.6s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  transform: translateY(12px);
+  will-change: opacity, transform;
+  /* 0.6s + 逐块延迟会让首屏感觉“一卡一卡”，压到 0.32s 并去掉大位移 */
+  animation: reveal-up 0.32s cubic-bezier(0.22, 1, 0.36, 1) forwards;
   animation-delay: var(--d, 0s);
 }
 @keyframes reveal-up {

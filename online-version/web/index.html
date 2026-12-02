@@ -132,11 +132,42 @@
       <button id="btnDetail" role="tab">详细</button>
     </div>
 
+    <!-- 按场次查看 -->
+    <div class="reveal" style="--d: 0.12s;margin:0 0 14px;display:flex;align-items:center;gap:10px">
+      <label for="sessionPicker" style="font-size:13px;color:var(--ink-2)">查看场次</label>
+      <select id="sessionPicker" style="min-width:220px;padding:8px 12px;border-radius:10px;
+              border:1px solid rgba(255,255,255,.18);background:rgba(255,255,255,.06);color:inherit;
+              font-size:14px;outline:none"></select>
+    </div>
+
     <!-- KPI -->
     <section class="kpi-grid reveal" style="--d: 0.14s" id="kpis"></section>
 
-    <!-- 座位分布（两种视图都显示，接龙位置数据） -->
-    <section class="card reveal" style="--d: 0.2s">
+
+    <!-- 排行榜（简要模式只显示 3 列） -->
+    <section class="card reveal" style="--d: 0.32s">
+      <h3><span class="deco blue"></span>同学签到榜<small>点表头可排序</small></h3>
+      <div class="table-scroll">
+        <table class="rank-table" id="rankTable">
+          <thead>
+            <tr>
+              <th data-key="checkins" data-label="#">#</th>
+              <th data-key="name" data-label="姓名">姓名</th>
+              <th data-key="rate" data-label="出勤率">出勤率</th>
+              <th class="detail-only" data-key="id" data-label="学号">学号</th>
+              <th class="detail-only" data-key="checkins" data-label="签到">签到</th>
+              <th class="detail-only" data-key="late" data-label="迟到">迟到</th>
+              <th class="detail-only" data-key="streak" data-label="连续">连续</th>
+              <th data-key="status" data-label="状态">状态</th>
+            </tr>
+          </thead>
+          <tbody id="rankBody"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- 座位分布：暂时隐藏，保留结构（后端数据还在，后面要用） -->
+    <section class="card reveal" style="--d: 0.2s" hidden>
       <h3><span class="deco green"></span>座位分布 · 线代早八接龙<small>SEAT MAP</small></h3>
       <div class="seatmap" id="seatmap"></div>
     </section>
@@ -162,11 +193,6 @@
         </section>
       </div>
 
-      <section class="card">
-        <h3><span class="deco green"></span>出勤热力图 · 周 × 星期<small>颜色越绿越高</small></h3>
-        <div class="hm-grid" id="heatmapGrid"></div>
-        <div class="hm-foot"><span>低</span><div class="scale"></div><span>高</span></div>
-      </section>
 
       <div class="duo-grid duo-wrap">
         <section class="card">
@@ -180,27 +206,6 @@
       </div>
     </div>
 
-    <!-- 排行榜（简要模式只显示 3 列） -->
-    <section class="card reveal" style="--d: 0.32s">
-      <h3><span class="deco blue"></span>同学签到榜<small>点表头可排序</small></h3>
-      <div class="table-scroll">
-        <table class="rank-table" id="rankTable">
-          <thead>
-            <tr>
-              <th data-key="checkins" data-label="#">#</th>
-              <th data-key="name" data-label="姓名">姓名</th>
-              <th data-key="rate" data-label="出勤率">出勤率</th>
-              <th class="detail-only" data-key="id" data-label="学号">学号</th>
-              <th class="detail-only" data-key="checkins" data-label="签到">签到</th>
-              <th class="detail-only" data-key="late" data-label="迟到">迟到</th>
-              <th class="detail-only" data-key="streak" data-label="连续">连续</th>
-              <th data-key="status" data-label="状态">状态</th>
-            </tr>
-          </thead>
-          <tbody id="rankBody"></tbody>
-        </table>
-      </div>
-    </section>
 
     <!-- 数据导出（正式发布版） -->
     <section class="io reveal" style="--d: 0.38s">

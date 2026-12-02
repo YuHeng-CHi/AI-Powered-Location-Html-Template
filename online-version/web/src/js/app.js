@@ -243,7 +243,55 @@ function renderDetail(data, stats) {
 }
 
 /* ---------------- 最新场次大卡 ---------------- */
+/* 按场次查看：切换后只刷新“最新一场”卡片 */
+function paintToday(s, leaveNames, label, stats) {
+  if (!s) return;
+  document.getElementById("todayTitle").textContent =
+    s.date + " " + s.course + (label ? " · " + label : "");
+  countUp(document.getElementById("todayRate"), s.rate, 1, "%");
+  document.getElementById("todayOf").textContent = "到场 " + s.present + " / " + s.total + " 人";
+  document.getElementById("todayChip").textContent = s.realtime ? "接龙已同步" : "服务端已同步";
+  const lateText = (s.late || 0) + (s.absent || 0);
+  let meta =
+    '<div class="mini-stat ok"><b>' + s.present + "</b><span>到场</span></div>" +
+    '<div class="mini-stat leave"><b>' + (s.leave || 0) + "</b><span>请假</span></div>";
+  if (s.special) {
+    meta += '<div class="mini-stat late"><b>' + s.special + "</b><span>特殊情况</span></div>";
+  }
+  meta += '<div class="mini-stat late"><b>' + lateText + "</b><span>迟到/缺勤</span></div>";
+  document.getElementById("todayMeta").innerHTML = meta;
+  const best = stats && stats.bestStudent ? stats.bestStudent.name : "—";
+  const streak = stats && stats.bestStreak ? stats.bestStreak : 0;
+  document.getElementById("todayNote").innerHTML =
+    (leaveNames && leaveNames.length ? "请假：<b>" + leaveNames.join("、") + "</b>　·　" : "") +
+    "全勤之星：<b>" + best + "</b>（连续 " + streak + " 次）";
+}
+
+function populateSessionPicker(data, stats) {
+  const picker = document.getElementById("sessionPicker");
+  if (!picker || !Array.isArray(data.sessions) || !data.sessions.length) return;
+  const current = picker.dataset.current || "";
+  picker.innerHTML = data.sessions
+    .slice()
+    .reverse()
+    .map((s) => '<option value="' + s.id + '">' + s.date + " · " + s.course + "</option>")
+    .join("");
+  const defaultId = current || String((data.latest && data.latest.session ? data.latest.session.id : data.sessions[data.sessions.length - 1].id));
+  picker.value = defaultId;
+  picker.dataset.current = defaultId;
+  if (!picker.dataset.bound) {
+    picker.dataset.bound = "1";
+    picker.addEventListener("change", () => {
+      const chosen = (DATA.sessions || []).find((s) => String(s.id) === picker.value);
+      if (!chosen) return;
+      picker.dataset.current = picker.value;
+      paintToday(chosen, [], "历史场次", DATA.stats);
+    });
+  }
+}
+
 function renderToday(data, stats) {
+  populateSessionPicker(data, stats);
   // 无接龙数据（excel_interface 通道）时回退到最后一场
   const L = data.latest || {
     session: data.sessions[data.sessions.length - 1],
@@ -263,23 +311,13 @@ function renderToday(data, stats) {
     document.getElementById("todayMeta").innerHTML =
       '<div class="mini-stat ok"><b>0</b><span>到场</span></div>' +
       '<div class="mini-stat leave"><b>0</b><span>请假</span></div>' +
-      '<div class="mini-stat late"><b>0</b><span>迟到/缺勤</span></div>';
+      '<div class="mini-stat late"><b>0</b><span>迟到/缺勤</span></div>' +
+      '<div class="mini-stat late"><b>0</b><span>特殊情况</span></div>';
     document.getElementById("todayNote").textContent = "有了第一场之后，这里会显示请假名单和全勤之星。";
     return;
   }
 
-  const leaveNames = Array.isArray(L.leaveNames) ? L.leaveNames : [];
-  document.getElementById("todayTitle").textContent = `${s.date} ${s.course} · ${L.timeLabel}`;
-  countUp(document.getElementById("todayRate"), s.rate, 1, "%");
-  document.getElementById("todayOf").textContent = `到场 ${s.present} / ${s.total} 人`;
-  document.getElementById("todayChip").textContent = s.realtime ? "接龙已同步" : "服务端已同步";
-  document.getElementById("todayMeta").innerHTML =
-    `<div class="mini-stat ok"><b>${s.present}</b><span>到场</span></div>` +
-    `<div class="mini-stat leave"><b>${s.leave || 0}</b><span>请假</span></div>` +
-    `<div class="mini-stat late"><b>${s.late + s.absent}</b><span>迟到/缺勤</span></div>`;
-  document.getElementById("todayNote").innerHTML =
-    (leaveNames.length ? `请假：<b>${leaveNames.join("、")}</b>　·　` : "") +
-    `全勤之星：<b>${stats.bestStudent.name}</b>（连续 ${stats.bestStreak} 次）`;
+  paintToday(s, Array.isArray(L.leaveNames) ? L.leaveNames : [], L.timeLabel, stats);
 }
 
 /* ---------------- KPI ---------------- */
@@ -370,6 +408,7 @@ function renderBars(data) {
 
 function renderHeatmap(data) {
   const wrap = document.getElementById("heatmapGrid");
+  if (!wrap) return; // 热力图已下线，DOM 不在就跳过
   wrap.innerHTML = "";
   const days = ["一", "二", "三", "四", "五"];
   wrap.appendChild(cellEl("hm-head", ""));
