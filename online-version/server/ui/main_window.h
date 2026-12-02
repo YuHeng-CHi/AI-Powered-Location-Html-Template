@@ -48,11 +48,10 @@ private slots:
     void onCopyWpsUrl();
     void refreshWpsForms();
     void onAddWpsForm();
-    void onSaveWpsForm();
-    void onClearWpsTarget();
-    void onCopyWpsPath();
-    void onDeleteWpsForm();
-    qint64 selectedWpsFormId() const;
+    void saveWpsFormRow(qint64 id, const QString &name, qint64 targetSessionId);
+    void clearWpsTarget(qint64 id);
+    void copyWpsPath(qint64 id);
+    void deleteWpsFormRow(qint64 id);
     void onOpenAttendance(qint64 sessionId);
     void updateStatusBar();
 
@@ -115,6 +114,7 @@ private:
     QString m_wpsToken;
     QString m_wpsBase;          ///< 当前公网隧道域名，如 https://xxx.cpolar.cn
     bool m_wpsPendingCreate = false;  ///< 隧道就绪后要自动执行「新建表单」
+    bool m_wpsPopulating = false;     ///< 表格灌数据时屏蔽回写
     QLabel *m_wpsTunnelLabel = nullptr;
     void startTunnel(bool forNewForm);
     QTableWidget *m_wpsTable = nullptr;

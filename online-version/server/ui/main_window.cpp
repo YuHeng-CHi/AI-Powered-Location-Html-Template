@@ -397,10 +397,17 @@ QWidget *MainWindow::buildWpsPage()
     auto *formLayout = new QVBoxLayout(formBox);
     formLayout->setSpacing(8);
 
-    m_wpsTable = new QTableWidget(0, 4, formBox);
+    auto *headRow = new QHBoxLayout;
+    headRow->addStretch(1);
+    auto *addBtn = new QPushButton(QStringLiteral("+ 新建表单"), formBox);
+    addBtn->setObjectName(QStringLiteral("primary"));
+    headRow->addWidget(addBtn);
+    formLayout->addLayout(headRow);
+
+    m_wpsTable = new QTableWidget(0, 5, formBox);
     m_wpsTable->setHorizontalHeaderLabels(
         {QStringLiteral("状态"), QStringLiteral("名称"), QStringLiteral("待归档"),
-         QStringLiteral("定向场次")});
+         QStringLiteral("定向场次"), QStringLiteral("操作")});
     m_wpsTable->verticalHeader()->setVisible(false);
     m_wpsTable->setSelectionBehavior(QAbstractItemView::SelectRows);
     m_wpsTable->setSelectionMode(QAbstractItemView::SingleSelection);
@@ -409,24 +416,11 @@ QWidget *MainWindow::buildWpsPage()
     m_wpsTable->horizontalHeader()->setStretchLastSection(true);
     m_wpsTable->setColumnWidth(0, 56);
     m_wpsTable->setColumnWidth(1, 240);
-    m_wpsTable->setColumnWidth(2, 80);
-    m_wpsTable->setColumnWidth(3, 260);
+    m_wpsTable->setColumnWidth(2, 70);
+    m_wpsTable->setColumnWidth(3, 240);
+    m_wpsTable->setColumnWidth(4, 250);
     formLayout->addWidget(m_wpsTable);
 
-    auto *buttons = new QHBoxLayout;
-    auto *addBtn = new QPushButton(QStringLiteral("+ 新建表单"), formBox);
-    addBtn->setObjectName(QStringLiteral("primary"));
-    auto *saveBtn = new QPushButton(QStringLiteral("保存修改"), formBox);
-    auto *clearBtn = new QPushButton(QStringLiteral("解除定向"), formBox);
-    auto *copyBtn = new QPushButton(QStringLiteral("复制推送地址"), formBox);
-    auto *deleteBtn = new QPushButton(QStringLiteral("删除表单"), formBox);
-    buttons->addWidget(addBtn);
-    buttons->addWidget(saveBtn);
-    buttons->addWidget(clearBtn);
-    buttons->addWidget(copyBtn);
-    buttons->addWidget(deleteBtn);
-    buttons->addStretch(1);
-    formLayout->addLayout(buttons);
 
     m_wpsInfo = new QLabel(
         QStringLiteral("🟢 Free = 不自动归档，需要手动归档  ·  🟡 已定向 = 空闲 30 分钟后自动归档到该场次"),
@@ -437,10 +431,16 @@ QWidget *MainWindow::buildWpsPage()
     layout->addWidget(formBox, 1);
 
     connect(addBtn, &QPushButton::clicked, this, &MainWindow::onAddWpsForm);
-    connect(saveBtn, &QPushButton::clicked, this, &MainWindow::onSaveWpsForm);
-    connect(clearBtn, &QPushButton::clicked, this, &MainWindow::onClearWpsTarget);
-    connect(copyBtn, &QPushButton::clicked, this, &MainWindow::onCopyWpsPath);
-    connect(deleteBtn, &QPushButton::clicked, this, &MainWindow::onDeleteWpsForm);
+    connect(m_wpsTable, &QTableWidget::itemChanged, this, [this](QTableWidgetItem *item) {
+        if (m_wpsPopulating || !item || item->column() != 1)
+            return;
+        const QTableWidgetItem *idItem = m_wpsTable->item(item->row(), 0);
+        if (!idItem)
+            return;
+        auto *box = qobject_cast<QComboBox *>(m_wpsTable->cellWidget(item->row(), 3));
+        saveWpsFormRow(idItem->data(Qt::UserRole).toLongLong(), item->text().trimmed(),
+                       box ? box->currentData().toLongLong() : 0);
+    });
 
     return page;
 }
@@ -726,14 +726,6 @@ void MainWindow::onCopyWpsUrl()
         QGuiApplication::clipboard()->setText(m_wpsUrl->text().trimmed());
 }
 
-qint64 MainWindow::selectedWpsFormId() const
-{
-    if (!m_wpsTable || m_wpsTable->currentRow() < 0)
-        return 0;
-    const QTableWidgetItem *item = m_wpsTable->item(m_wpsTable->currentRow(), 1);
-    return item ? item->data(Qt::UserRole).toLongLong() : 0;
-}
-
 void MainWindow::refreshWpsForms()
 {
     Repository *repository = m_controller->repository();
@@ -748,28 +740,32 @@ void MainWindow::refreshWpsForms()
     int total = 0;
     repository->listSessions(200, 0, &sessions, &total, &error);
 
-    const qint64 keep = selectedWpsFormId();
+    m_wpsPopulating = true;
     m_wpsTable->setRowCount(forms.size());
     for (int i = 0; i < forms.size(); ++i) {
-        const WpsFormRow &form = forms.at(i);
+        const WpsFormRow form = forms.at(i);
 
-        auto *stateItem = new QTableWidgetItem(
-            form.targetSessionId > 0 ? QStringLiteral("🟡") : QStringLiteral("🟢"));
+        // 状态灯
+        auto *stateItem = new QTableWidgetItem(form.targetSessionId > 0 ? QStringLiteral("🟡")
+                                                                        : QStringLiteral("🟢"));
         stateItem->setFlags(stateItem->flags() & ~Qt::ItemIsEditable);
-        stateItem->setToolTip(form.targetSessionId > 0 ? QStringLiteral("已重定向")
-                                                       : QStringLiteral("Free"));
+        stateItem->setData(Qt::UserRole, QVariant(qlonglong(form.id)));
+        stateItem->setToolTip(form.targetSessionId > 0 ? QStringLiteral("已定向：空闲后自动归档")
+                                                       : QStringLiteral("Free：不自动归档"));
         m_wpsTable->setItem(i, 0, stateItem);
 
+        // 名称（双击可改，改完自动保存）
         auto *nameItem = new QTableWidgetItem(form.name);
-        nameItem->setData(Qt::UserRole, QVariant(qlonglong(form.id)));
         m_wpsTable->setItem(i, 1, nameItem);
 
-        const int pending = repository->countStagingPending(form.id, &error);
-        auto *pendingItem = new QTableWidgetItem(QString::number(pending));
+        // 待归档
+        auto *pendingItem = new QTableWidgetItem(
+            QString::number(repository->countStagingPending(form.id, &error)));
         pendingItem->setFlags(pendingItem->flags() & ~Qt::ItemIsEditable);
         pendingItem->setTextAlignment(Qt::AlignCenter);
         m_wpsTable->setItem(i, 2, pendingItem);
 
+        // 定向场次（改了立刻生效）
         auto *targetBox = new QComboBox(m_wpsTable);
         targetBox->addItem(QStringLiteral("Free（不自动归档）"), QVariant(qlonglong(0)));
         for (const SessionRow &session : sessions)
@@ -779,15 +775,47 @@ void MainWindow::refreshWpsForms()
         targetBox->setCurrentIndex(index >= 0 ? index : 0);
         m_wpsTable->setCellWidget(i, 3, targetBox);
 
-        if (form.id == keep)
-            m_wpsTable->selectRow(i);
+        // 行内操作
+        auto *ops = new QWidget(m_wpsTable);
+        auto *opsLayout = new QHBoxLayout(ops);
+        opsLayout->setContentsMargins(2, 2, 2, 2);
+        opsLayout->setSpacing(4);
+        const auto makeButton = [ops](const QString &text) {
+            auto *button = new QPushButton(text, ops);
+            button->setFlat(false);
+            button->setFixedHeight(26);
+            return button;
+        };
+        auto *copyBtn = makeButton(QStringLiteral("地址"));
+        auto *clearBtn = makeButton(QStringLiteral("解除"));
+        auto *deleteBtn = makeButton(QStringLiteral("删除"));
+        opsLayout->addWidget(copyBtn);
+        opsLayout->addWidget(clearBtn);
+        opsLayout->addWidget(deleteBtn);
+        opsLayout->addStretch(1);
+        m_wpsTable->setCellWidget(i, 4, ops);
+
+        connect(copyBtn, &QPushButton::clicked, this, [this, form]() { copyWpsPath(form.id); });
+        connect(clearBtn, &QPushButton::clicked, this, [this, form]() { clearWpsTarget(form.id); });
+        connect(deleteBtn, &QPushButton::clicked, this, [this, form]() { deleteWpsFormRow(form.id); });
+        connect(targetBox, QOverload<int>::of(&QComboBox::currentIndexChanged), this,
+                [this, i, targetBox]() {
+            if (m_wpsPopulating)
+                return;
+            const QTableWidgetItem *idItem = m_wpsTable->item(i, 0);
+            const QTableWidgetItem *nameItem = m_wpsTable->item(i, 1);
+            if (!idItem || !nameItem)
+                return;
+            saveWpsFormRow(idItem->data(Qt::UserRole).toLongLong(), nameItem->text().trimmed(),
+                           targetBox->currentData().toLongLong());
+        });
     }
+    m_wpsPopulating = false;
     m_wpsTable->resizeRowsToContents();
 
     if (m_wpsTunnelLabel) {
         const bool ready = !m_wpsBase.isEmpty();
-        m_wpsTunnelLabel->setText(ready ? QStringLiteral("● 已就绪")
-                                        : QStringLiteral("● 未启动"));
+        m_wpsTunnelLabel->setText(ready ? QStringLiteral("● 已就绪") : QStringLiteral("● 未启动"));
         m_wpsTunnelLabel->setStyleSheet(ready ? QStringLiteral("color:#1f7a6e;font-weight:600")
                                               : QString());
     }
@@ -795,9 +823,77 @@ void MainWindow::refreshWpsForms()
         m_wpsUrl->setText(m_wpsBase);
     m_wpsInfo->setText(
         forms.isEmpty()
-            ? QStringLiteral("还没有绑定表单，点「+ 绑定新表单」")
-            : QStringLiteral("共 %1 张表单 · 🟢 Free / 🟡 已定向 · 双击名称可改名，改完点「保存修改」")
+            ? QStringLiteral("还没有表单，点右上角「+ 新建表单」：通道会自动启动，地址会自动复制")
+            : QStringLiteral("共 %1 张表单 · 🟢 Free 不自动归档 / 🟡 已定向空闲后自动归档 · "
+                             "双击名称可改名，改完自动保存")
                   .arg(forms.size()));
+}
+
+void MainWindow::saveWpsFormRow(qint64 id, const QString &name, qint64 targetSessionId)
+{
+    Repository *repository = m_controller->repository();
+    if (!repository || id <= 0)
+        return;
+    QString error;
+    if (!repository->updateWpsForm(id, name, targetSessionId, &error)) {
+        notify(this, QStringLiteral("保存失败"), error);
+        return;
+    }
+    refreshWpsForms();
+    statusBar()->showMessage(QStringLiteral("已保存"), 2000);
+}
+
+void MainWindow::clearWpsTarget(qint64 id)
+{
+    Repository *repository = m_controller->repository();
+    if (!repository)
+        return;
+    WpsFormRow form;
+    QString error;
+    if (!repository->wpsFormById(id, &form, &error)
+        || !repository->updateWpsForm(id, form.name, 0, &error)) {
+        notify(this, QStringLiteral("解除失败"), error);
+        return;
+    }
+    refreshWpsForms();
+    statusBar()->showMessage(QStringLiteral("已解除定向（Free）"), 2000);
+}
+
+void MainWindow::copyWpsPath(qint64 id)
+{
+    Repository *repository = m_controller->repository();
+    if (!repository)
+        return;
+    WpsFormRow form;
+    QString error;
+    if (!repository->wpsFormById(id, &form, &error))
+        return;
+    const QString path = QStringLiteral("/api/integrations/wps/webhook/") + form.token;
+    const QString full = m_wpsBase.isEmpty() ? path : m_wpsBase + path;
+    QGuiApplication::clipboard()->setText(full);
+    notify(this, m_wpsBase.isEmpty() ? QStringLiteral("已复制路径（通道未启动）")
+                                     : QStringLiteral("推送地址已复制"),
+           m_wpsBase.isEmpty()
+               ? QStringLiteral("先点「启动通道」，再复制一次就是完整地址：\n\n%1").arg(path)
+               : QStringLiteral("填到 WPS 表单 → 设置 → 数据推送：\n\n%1").arg(full));
+}
+
+void MainWindow::deleteWpsFormRow(qint64 id)
+{
+    Repository *repository = m_controller->repository();
+    if (!repository)
+        return;
+    if (QMessageBox::question(this, QStringLiteral("删除表单"),
+                              QStringLiteral("删除后该表单的推送令牌立即失效，确定？"))
+        != QMessageBox::Yes)
+        return;
+    QString error;
+    if (!repository->deleteWpsForm(id, &error)) {
+        notify(this, QStringLiteral("删除失败"), error);
+        return;
+    }
+    refreshWpsForms();
+    statusBar()->showMessage(QStringLiteral("已删除，令牌失效"), 2000);
 }
 
 void MainWindow::onAddWpsForm()
@@ -841,90 +937,9 @@ void MainWindow::onAddWpsForm()
            QStringLiteral("粘到 WPS 表单 → 设置 → 数据推送：\n\n%1").arg(full));
 }
 
-void MainWindow::onSaveWpsForm()
-{
-    Repository *repository = m_controller->repository();
-    const qint64 id = selectedWpsFormId();
-    if (!repository || id <= 0) {
-        notify(this, QStringLiteral("没有选中表单"), QStringLiteral("先在表格里选一行"));
-        return;
-    }
-    const int row = m_wpsTable->currentRow();
-    const QString name = m_wpsTable->item(row, 1)->text().trimmed();
-    auto *box = qobject_cast<QComboBox *>(m_wpsTable->cellWidget(row, 3));
-    const qint64 target = box ? box->currentData().toLongLong() : 0;
 
-    QString error;
-    if (!repository->updateWpsForm(id, name, target, &error)) {
-        notify(this, QStringLiteral("保存失败"), error);
-        return;
-    }
-    refreshWpsForms();
-    statusBar()->showMessage(QStringLiteral("表单设置已保存"), 2500);
-}
 
-void MainWindow::onClearWpsTarget()
-{
-    Repository *repository = m_controller->repository();
-    const qint64 id = selectedWpsFormId();
-    if (!repository || id <= 0) {
-        notify(this, QStringLiteral("没有选中表单"), QStringLiteral("先在表格里选一行"));
-        return;
-    }
-    WpsFormRow form;
-    QString error;
-    if (!repository->wpsFormById(id, &form, &error)
-        || !repository->updateWpsForm(id, form.name, 0, &error)) {
-        notify(this, QStringLiteral("解除失败"), error);
-        return;
-    }
-    refreshWpsForms();
-    statusBar()->showMessage(QStringLiteral("已解除定向（Free）"), 2500);
-}
 
-void MainWindow::onCopyWpsPath()
-{
-    Repository *repository = m_controller->repository();
-    const qint64 id = selectedWpsFormId();
-    if (!repository || id <= 0) {
-        notify(this, QStringLiteral("没有选中表单"), QStringLiteral("先在表格里选一行"));
-        return;
-    }
-    WpsFormRow form;
-    QString error;
-    if (!repository->wpsFormById(id, &form, &error))
-        return;
-    const QString path = QStringLiteral("/api/integrations/wps/webhook/") + form.token;
-    const QString full = m_wpsBase.isEmpty() ? path : m_wpsBase + path;
-    QGuiApplication::clipboard()->setText(full);
-    const QString copyTitle = m_wpsBase.isEmpty() ? QStringLiteral("已复制路径")
-                                                   : QStringLiteral("完整地址已复制");
-    notify(this, copyTitle,
-           m_wpsBase.isEmpty()
-               ? QStringLiteral("隧道未启动，只有路径。先点「一键启动公网推送」：\n\n%1").arg(path)
-               : QStringLiteral("完整回调地址：\n\n%1").arg(full));
-}
-
-void MainWindow::onDeleteWpsForm()
-{
-    Repository *repository = m_controller->repository();
-    const qint64 id = selectedWpsFormId();
-    if (!repository || id <= 0) {
-        notify(this, QStringLiteral("没有选中表单"), QStringLiteral("先在表格里选一行"));
-        return;
-    }
-    if (QMessageBox::question(this, QStringLiteral("删除表单"),
-                              QStringLiteral("删除后该表单的回调令牌立即失效，确定？"))
-        != QMessageBox::Yes)
-        return;
-    QString error;
-    if (!repository->deleteWpsForm(id, &error)) {
-        notify(this, QStringLiteral("删除失败"), error);
-        return;
-    }
-    refreshWpsForms();
-    statusBar()->showMessage(QStringLiteral("已删除，令牌失效"), 2500);
-}
 
 
 
