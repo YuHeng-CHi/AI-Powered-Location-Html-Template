@@ -179,6 +179,21 @@ bool Repository::updateStagingStudent(qint64 id, const QString &studentNo, qint6
     return true;
 }
 
+QString Repository::acceptedCheckinKeyFor(qint64 sessionId, qint64 studentId, QString *error) const
+{
+    QSqlQuery query(connection());
+    query.prepare(QStringLiteral(
+        "SELECT idempotency_key FROM checkin_events "
+        "WHERE session_id = ? AND student_id = ? AND result = 'accepted' ORDER BY id LIMIT 1"));
+    query.addBindValue(sessionId);
+    query.addBindValue(studentId);
+    if (!query.exec()) {
+        setError(error, QStringLiteral("查询已有签到失败："), query);
+        return {};
+    }
+    return query.next() ? query.value(0).toString() : QString();
+}
+
 bool Repository::deleteStaging(qint64 id, QString *error)
 {
     QSqlQuery query(connection());

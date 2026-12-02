@@ -172,12 +172,33 @@ int StagingService::archive(const QVector<qint64> &ids, qint64 sessionId,
         return 0;
 
     int accepted = 0;
+    int ignored = 0;
     QVector<qint64> handled;
     for (const StagingRow &row : staged) {
         if (!ids.isEmpty() && !ids.contains(row.id))
             continue;
         if (row.studentNo.isEmpty() || row.outcome == QLatin1String("unresolved"))
             continue;
+
+        // 一场次一学生只记一次：已有接受过的签到就忽略多余提交。
+        // 但同一条答卷被修改（幂等键前缀相同）时允许更新。
+        QString lookupError;
+        StudentRow student;
+        if (m_repository.studentByNo(row.studentNo, &student, &lookupError)) {
+            const QString existingKey =
+                m_repository.acceptedCheckinKeyFor(sessionId, student.id, &lookupError);
+            if (!existingKey.isEmpty()) {
+                const QString ownPrefix = QStringLiteral("wps-stage-%1").arg(row.id);
+                if (!existingKey.startsWith(ownPrefix)) {
+                    handled.append(row.id);
+                    ++ignored;
+                    qInfo().noquote()
+                        << QStringLiteral("staging: 学生 %1 在该场次已签到，忽略重复记录 #%2")
+                               .arg(row.studentNo).arg(row.id);
+                    continue;
+                }
+            }
+        }
 
         checkin::Request request;
         request.channel = checkin::Channel::Wps;

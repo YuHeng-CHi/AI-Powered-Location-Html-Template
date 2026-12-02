@@ -74,6 +74,8 @@ public:
     bool listStaging(int limit, bool onlyUnarchived, QVector<StagingRow> *out, QString *error) const;
     bool stagingById(qint64 id, StagingRow *out, QString *error) const;
     bool deleteStaging(qint64 id, QString *error);
+    /// 该场次该学生已「接受」的签到事件幂等键（没有则返回空）
+    QString acceptedCheckinKeyFor(qint64 sessionId, qint64 studentId, QString *error) const;
     /// 清空未归档记录（formId>0 时只清该表单）
     int clearStagingPending(qint64 formId, QString *error);
     /// 删除「所属表单未定向（Free）」且超过 ttlMinutes 的未归档记录
