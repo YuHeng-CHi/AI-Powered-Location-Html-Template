@@ -286,6 +286,7 @@ void registerAdminDataRoutes(Router &router, ApiContext &context)
             record.insert(QStringLiteral("studentNo"), row.studentNo);
             record.insert(QStringLiteral("name"), row.name);
             record.insert(QStringLiteral("status"), row.status);
+            record.insert(QStringLiteral("note"), row.note);
             records.append(record);
         }
 
@@ -328,6 +329,18 @@ void registerAdminDataRoutes(Router &router, ApiContext &context)
         }
 
         QString dbError;
+        // 逐条写入备注（状态批量写入，备注单独更新）
+        for (const QJsonValue &value : records) {
+            const QJsonObject record = value.toObject();
+            if (!record.contains(QStringLiteral("note")))
+                continue;
+            const qint64 studentId =
+                static_cast<qint64>(record.value(QStringLiteral("studentId")).toDouble());
+            if (!context.repository->setAttendanceNote(
+                    id, studentId, record.value(QStringLiteral("note")).toString().trimmed(),
+                    &dbError))
+                return internalError(dbError);
+        }
         if (!context.repository->setAttendanceBatch(id, updates, &dbError))
             return badRequest(dbError);
 

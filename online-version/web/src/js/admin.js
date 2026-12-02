@@ -1051,10 +1051,15 @@
   async function saveAttendance() {
     const sessionId = state.attendance.sessionId;
     if (!sessionId) return;
-    const records = $$("#attGrid .att-item").map((item) => ({
-      studentId: Number(item.dataset.sid),
-      status: item.querySelector("select").value,
-    }));
+    // 记录 = 学生 + 状态 + 备注（备注用于区分「特殊情况」）
+    const records = $("#attGrid .att-item").map((item) => {
+      const noteInput = item.querySelector(".att-note");
+      return {
+        studentId: Number(item.dataset.sid),
+        status: item.querySelector("select").value,
+        note: noteInput ? noteInput.value.trim() : "",
+      };
+    });
     if (!records.length) {
       toast("没有可保存的考勤记录", "err");
       return;

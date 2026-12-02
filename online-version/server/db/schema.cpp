@@ -171,7 +171,7 @@ CREATE TABLE IF NOT EXISTS students (
         QStringLiteral(R"sql(
 CREATE TABLE IF NOT EXISTS checkin_sessions (
     id          INTEGER PRIMARY KEY AUTOINCREMENT,
-    date        TEXT    NOT NULL UNIQUE,
+    date        TEXT    NOT NULL,
     course      TEXT    NOT NULL,
     total       INTEGER NOT NULL,
     present     INTEGER NOT NULL,
@@ -194,6 +194,7 @@ CREATE TABLE IF NOT EXISTS attendance_records (
     session_id INTEGER NOT NULL REFERENCES checkin_sessions(id) ON DELETE CASCADE,
     student_id INTEGER NOT NULL REFERENCES students(id) ON DELETE CASCADE,
     status     TEXT    NOT NULL,
+    note       TEXT    NOT NULL DEFAULT '',
     UNIQUE (session_id, student_id)
 ))sql"),
         QStringLiteral("CREATE INDEX IF NOT EXISTS idx_attendance_session ON attendance_records(session_id)"),
@@ -446,6 +447,65 @@ CREATE TABLE IF NOT EXISTS wps_forms (
                     return false;
                 }
             }
+        }
+    }
+
+    // 同一天可以有多节课；考勤明细增加备注。旧库需要重建这两张表。
+    {
+        QSqlQuery flagQuery(database);
+        bool migrated = false;
+        if (flagQuery.exec(QStringLiteral(
+                "SELECT value FROM settings WHERE key = 'migrate.multi_session_note'"))
+            && flagQuery.next())
+            migrated = true;
+        if (!migrated) {
+            QSqlQuery pragma(database);
+            pragma.exec(QStringLiteral("PRAGMA foreign_keys = OFF"));
+            const QStringList ddl = {
+                QStringLiteral("CREATE TABLE IF NOT EXISTS checkin_sessions_new ("
+                               "id INTEGER PRIMARY KEY AUTOINCREMENT, date TEXT NOT NULL, "
+                               "course TEXT NOT NULL, total INTEGER NOT NULL, present INTEGER NOT NULL, "
+                               "late INTEGER NOT NULL, early INTEGER NOT NULL, absent INTEGER NOT NULL, "
+                               "leave_count INTEGER NOT NULL DEFAULT 0, rate REAL NOT NULL, "
+                               "avg_time TEXT NOT NULL DEFAULT '', weekday INTEGER NOT NULL DEFAULT 0, "
+                               "realtime INTEGER NOT NULL DEFAULT 0, window_start TEXT NOT NULL DEFAULT '', "
+                               "window_end TEXT NOT NULL DEFAULT '', classroom_id INTEGER NOT NULL DEFAULT 0, "
+                               "special_count INTEGER NOT NULL DEFAULT 0)"),
+                QStringLiteral("INSERT OR IGNORE INTO checkin_sessions_new "
+                               "(id, date, course, total, present, late, early, absent, leave_count, "
+                               " rate, avg_time, weekday, realtime, window_start, window_end, "
+                               " classroom_id, special_count) "
+                               "SELECT id, date, course, total, present, late, early, absent, leave_count, "
+                               " rate, avg_time, weekday, realtime, window_start, window_end, "
+                               " classroom_id, special_count FROM checkin_sessions"),
+                QStringLiteral("CREATE TABLE IF NOT EXISTS attendance_records_new ("
+                               "id INTEGER PRIMARY KEY AUTOINCREMENT, "
+                               "session_id INTEGER NOT NULL, student_id INTEGER NOT NULL, "
+                               "status TEXT NOT NULL, note TEXT NOT NULL DEFAULT '', "
+                               "UNIQUE (session_id, student_id))"),
+                QStringLiteral("INSERT OR IGNORE INTO attendance_records_new "
+                               "(id, session_id, student_id, status) "
+                               "SELECT id, session_id, student_id, status FROM attendance_records"),
+                QStringLiteral("DROP TABLE IF EXISTS attendance_records"),
+                QStringLiteral("DROP TABLE IF EXISTS checkin_sessions"),
+                QStringLiteral("ALTER TABLE checkin_sessions_new RENAME TO checkin_sessions"),
+                QStringLiteral("ALTER TABLE attendance_records_new RENAME TO attendance_records"),
+                QStringLiteral("CREATE INDEX IF NOT EXISTS idx_sessions_date ON checkin_sessions(date)"),
+                QStringLiteral("CREATE INDEX IF NOT EXISTS idx_attendance_session ON attendance_records(session_id)"),
+                QStringLiteral("CREATE INDEX IF NOT EXISTS idx_attendance_student ON attendance_records(student_id)"),
+                QStringLiteral("INSERT OR REPLACE INTO settings(key, value) "
+                               "VALUES('migrate.multi_session_note', '1')"),
+            };
+            for (const QString &sql : ddl) {
+                QSqlQuery q(database);
+                if (!q.exec(sql)) {
+                    if (errorMessage)
+                        *errorMessage = QStringLiteral("升级场次/考勤表失败：") + q.lastError().text();
+                    return false;
+                }
+            }
+            QSqlQuery restore(database);
+            restore.exec(QStringLiteral("PRAGMA foreign_keys = ON"));
         }
     }
 

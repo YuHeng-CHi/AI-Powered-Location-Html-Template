@@ -103,6 +103,7 @@ public:
     bool attendanceForSession(qint64 sessionId, QVector<AttendanceRow> *out, QString *error) const;
     bool attendanceOf(qint64 sessionId, qint64 studentId, AttendanceRow *out, QString *error) const;
     bool setAttendance(qint64 sessionId, qint64 studentId, const QString &status, QString *error);
+    bool setAttendanceNote(qint64 sessionId, qint64 studentId, const QString &note, QString *error);
     bool setAttendanceBatch(qint64 sessionId,
                             const QVector<QPair<qint64, QString>> &updates, QString *error);
 

@@ -700,3 +700,19 @@ input::placeholder, textarea::placeholder { color: #a9bccd; }
   font-size: 13.5px;
 }
 .adm-nav .nav-link:hover { background: rgba(42, 157, 143, 0.1); }
+
+/* 考勤明细的备注输入（区分「特殊情况」） */
+.att-item .att-note {
+  width: 100%;
+  margin-top: 6px;
+  padding: 5px 8px;
+  border: 1px solid #dbe6f0;
+  border-radius: 8px;
+  font-size: 12.5px;
+  background: #fff;
+}
+.att-item .att-note:focus {
+  outline: none;
+  border-color: #5aa9e6;
+  box-shadow: 0 0 0 3px rgba(90, 169, 230, 0.16);
+}

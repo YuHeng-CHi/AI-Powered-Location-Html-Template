@@ -33,7 +33,7 @@ bool Repository::attendanceForSession(qint64 sessionId, QVector<AttendanceRow> *
 {
     QSqlQuery query(connection());
     query.prepare(QStringLiteral(
-        "SELECT st.id, st.student_no, st.name, a.status "
+        "SELECT st.id, st.student_no, st.name, a.status, COALESCE(a.note, '') "
         "FROM students st "
         "LEFT JOIN attendance_records a ON a.student_id = st.id AND a.session_id = ? "
         "ORDER BY st.student_no ASC"));
@@ -49,12 +49,29 @@ bool Repository::attendanceForSession(qint64 sessionId, QVector<AttendanceRow> *
         row.studentNo = query.value(1).toString();
         row.name = query.value(2).toString();
         row.status = query.value(3).toString();
+        row.note = query.value(4).toString();
         if (row.status.isEmpty())
             row.status = QStringLiteral("absent");
         rows.append(row);
     }
     if (out)
         *out = rows;
+    return true;
+}
+
+bool Repository::setAttendanceNote(qint64 sessionId, qint64 studentId, const QString &note,
+                                   QString *error)
+{
+    QSqlQuery query(connection());
+    query.prepare(QStringLiteral(
+        "UPDATE attendance_records SET note = ? WHERE session_id = ? AND student_id = ?"));
+    query.addBindValue(note.isNull() ? QString::fromLatin1("") : note);
+    query.addBindValue(sessionId);
+    query.addBindValue(studentId);
+    if (!query.exec()) {
+        setError(error, QStringLiteral("写入备注失败："), query);
+        return false;
+    }
     return true;
 }
 

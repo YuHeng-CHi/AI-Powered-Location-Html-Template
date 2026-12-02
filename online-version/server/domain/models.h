@@ -76,6 +76,7 @@ struct SessionRow
 /// 考勤明细（attendance_records + students）。
 struct AttendanceRow
 {
+    QString note;   ///< 备注（区分特殊情况等）
     qint64 studentId = 0;
     QString studentNo;
     QString name;
