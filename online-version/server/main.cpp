@@ -1,4 +1,4 @@
-#include "api/api.h"
+﻿#include "api/api.h"
 #include "app/services.h"
 #include "core/config.h"
 #include "core/logging.h"
@@ -194,8 +194,12 @@ int runWpsWebhookInfo(int argc, char *argv[])
                                        QStringLiteral("打印 WPS 表单回调地址"));
     const QCommandLineOption rotateOption(QStringLiteral("rotate"),
                                           QStringLiteral("重新生成回调令牌"));
+    const QCommandLineOption bindCodeOption(QStringLiteral("wps-bind-code"),
+                                            QStringLiteral("保存 WPS 弹窗显示的绑定码"),
+                                            QStringLiteral("code"));
     parser.addOption(wpsOption);
     parser.addOption(rotateOption);
+    parser.addOption(bindCodeOption);
     parser.process(app);
     readCommonOptions(parser, &cmd);
 
@@ -231,6 +235,16 @@ int runWpsWebhookInfo(int argc, char *argv[])
         out << "（已生成新令牌，旧的立即失效）" << Qt::endl;
     }
 
+    if (parser.isSet(bindCodeOption)) {
+        QString saveError;
+        if (!repository.setSetting(QStringLiteral("wps.bindCode"),
+                                   parser.value(bindCodeOption).trimmed(), &saveError)) {
+            out << "错误：保存绑定码失败：" << saveError << Qt::endl;
+            return 6;
+        }
+        out << "已保存绑定码：" << parser.value(bindCodeOption).trimmed() << Qt::endl;
+    }
+
     const QString pinned = repository.setting(QStringLiteral("wps.sessionId"));
     ov::AppSettings settings = ov::AppSettings::load(paths);
     const quint16 port = settings.port;
@@ -246,7 +260,12 @@ int runWpsWebhookInfo(int argc, char *argv[])
     if (!pinned.isEmpty())
         out << "  固定场次 : #" << pinned << Qt::endl;
     out << "--------------------------------------------------------------" << Qt::endl;
+    const QString savedBindCode = repository.setting(QStringLiteral("wps.bindCode"));
     out << "  用法：WPS 表单 → 设置 → 数据推送 → 粘贴上面的公网地址" << Qt::endl;
+    out << "  绑定：地址后加 ?bind_code=<WPS 弹窗里那串数字>，或先跑" << Qt::endl;
+    out << "        attendance_server.exe --wps-webhook --wps-bind-code <数字>" << Qt::endl;
+    if (!savedBindCode.isEmpty())
+        out << "  已存绑定码：" << savedBindCode << Qt::endl;
     out << "  换令牌：加 --rotate 再跑一次" << Qt::endl;
     out << "==============================================================" << Qt::endl;
     out << Qt::flush;

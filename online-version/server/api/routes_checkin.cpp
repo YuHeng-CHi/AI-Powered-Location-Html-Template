@@ -214,14 +214,38 @@ HttpResponse handleWpsWebhook(const ApiContext &context, const HttpRequest &requ
     if (!parseJsonObject(request, &body, &parseError))
         return parseError;
 
-    // ---- 绑定校验（JSON 体里的 bind_code）----
-    // WPS 在表单里保存地址前，会请求一次并带上 bind_code，要求原样回传才算绑定成功。
-    // 这一步不需要令牌（它只是连通性 + 归属校验），直接回显。
-    const QString bindCode = findBindCode(body);
+    // ---- 绑定校验 ----
+    QString bindCode = findBindCode(body);
+
+    // WPS 实际发来的是 {"event":"bind", ...}，body 里没有 bind_code；
+    // 它要求接收方返回弹窗上显示的那串数字，所以从 ?bind_code= 或设置里取。
+    const QString eventName = body.value(QStringLiteral("event")).toString();
+    const bool isBindEvent =
+        eventName.compare(QStringLiteral("bind"), Qt::CaseInsensitive) == 0;
+    if (isBindEvent && bindCode.isEmpty())
+        bindCode = request.queryValue(QStringLiteral("bind_code")).trimmed();
+    if (isBindEvent && bindCode.isEmpty())
+        bindCode = context.repository->setting(QStringLiteral("wps.bindCode"));
+
     if (!bindCode.isEmpty()) {
-        qInfo().noquote() << "wps webhook: 绑定校验 bind_code=" + bindCode;
-        return jsonOk({{QStringLiteral("bind_code"), bindCode}});
+        qInfo().noquote() << "wps webhook: 绑定校验回显 bind_code=" + bindCode;
+        // 只回这一个字段，避免平台做严格比对
+        HttpResponse bindResponse;
+        bindResponse.status = 200;
+        bindResponse.setHeader(QStringLiteral("Content-Type"),
+                               QStringLiteral("application/json; charset=utf-8"));
+        bindResponse.body =
+            QJsonDocument(QJsonObject{{QStringLiteral("bind_code"), bindCode}})
+                .toJson(QJsonDocument::Compact);
+        return bindResponse;
     }
+    if (isBindEvent) {
+        qWarning().noquote() << "wps webhook: 收到 bind 事件但没有绑定码";
+        return HttpResponse::error(
+            400, QStringLiteral("missing_bind_code"),
+            QStringLiteral("请在回调地址后加 ?bind_code=WPS 弹窗里显示的那串数字"));
+    }
+
 
     // ---- 正式推送 ----
     const QString token =
