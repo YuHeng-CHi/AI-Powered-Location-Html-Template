@@ -234,6 +234,23 @@ HttpResponse handleWpsWebhook(const ApiContext &context, const HttpRequest &requ
     if (!parseJsonObject(request, &body, &parseError))
         return parseError;
 
+    // 多表单：令牌 -> 表单行（令牌可能带在路径、查询串或请求头里）
+    QString providedToken = request.queryValue(QStringLiteral("token"),
+                                               request.header(QStringLiteral("x-webhook-token")));
+    if (providedToken.isEmpty())
+        providedToken = request.pathParam(QStringLiteral("token"));
+    WpsFormRow boundForm;
+    QString formError;
+    const bool hasForm = context.repository->wpsFormByToken(providedToken, &boundForm, &formError);
+    if (!hasForm) {
+        // 兼容升级前的全局令牌
+        const QString legacy = context.repository->setting(QStringLiteral("wps.webhookToken"));
+        if (providedToken != legacy) {
+            return HttpResponse::error(401, QStringLiteral("invalid_token"),
+                                       QStringLiteral("回调令牌不匹配"));
+        }
+    }
+
     // ---- 绑定校验 ----
     QString bindCode = findBindCode(body);
 
@@ -251,9 +268,10 @@ HttpResponse handleWpsWebhook(const ApiContext &context, const HttpRequest &requ
         qInfo().noquote() << "wps webhook: 绑定校验回显 bind_code=" + bindCode;
         {
             QString bindError;
-            context.repository->setSetting(
-                QStringLiteral("wps.lastBindAt"),
-                QDateTime::currentDateTime().toString(Qt::ISODate), &bindError);
+            const QString stamp = QDateTime::currentDateTime().toString(Qt::ISODate);
+            context.repository->setSetting(QStringLiteral("wps.lastBindAt"), stamp, &bindError);
+            if (hasForm)
+                context.repository->touchWpsForm(boundForm.id, QString(), stamp, &bindError);
         }
         // 只回这一个字段，避免平台做严格比对
         HttpResponse bindResponse;
@@ -282,12 +300,13 @@ HttpResponse handleWpsWebhook(const ApiContext &context, const HttpRequest &requ
             QStringLiteral("尚未启用 WPS 数据推送；请在后台「WPS 表单签到」页生成回调地址"));
     }
 
-    // 令牌可以放在查询串、请求头，或者路径里（WPS 输入框有可能截断查询串）
+    // 令牌可以放在查询串、请求头，或者路径里
     QString provided = request.queryValue(QStringLiteral("token"),
                                           request.header(QStringLiteral("x-webhook-token")));
     if (provided.isEmpty())
         provided = request.pathParam(QStringLiteral("token"));
-    if (provided != token) {
+
+    if (!hasForm && provided != token) {
         return HttpResponse::error(401, QStringLiteral("invalid_token"),
                                    QStringLiteral("回调令牌不匹配"));
     }
@@ -388,8 +407,18 @@ HttpResponse handleWpsWebhook(const ApiContext &context, const HttpRequest &requ
         return badRequest(stageError);
     }
 
+    if (hasForm) {
+        QString touchError;
+        if (staged.id > 0)
+            context.repository->updateStagingFormId(staged.id, boundForm.id, &touchError);
+        context.repository->touchWpsForm(boundForm.id,
+                                         QDateTime::currentDateTime().toString(Qt::ISODate),
+                                         QString(), &touchError);
+    }
+
     QJsonObject payload;
     payload.insert(QStringLiteral("ok"), true);
+    payload.insert(QStringLiteral("formRowId"), QJsonValue(hasForm ? boundForm.id : 0));
     payload.insert(QStringLiteral("staged"), staged.outcome != QLatin1String("updated"));
     payload.insert(QStringLiteral("updated"), staged.outcome == QLatin1String("updated"));
     payload.insert(QStringLiteral("aid"), staged.aid);
@@ -950,6 +979,133 @@ void registerCheckinRoutes(Router &router, ApiContext &context)
             return internalError(dbError);
         recordAudit(context, request, caller, QStringLiteral("client.delete"),
                     QStringLiteral("删除机器凭证 #%1").arg(QString::number(id)));
+        return jsonOk();
+    });
+
+    // ---------------- WPS 表单（多表单 CRUD）----------------
+    router.add(QStringLiteral("GET"), QStringLiteral("/api/admin/wps/forms"),
+               [context](const HttpRequest &request) -> HttpResponse {
+        const ApiCaller caller = resolveCaller(context, request);
+        HttpResponse error;
+        if (!requireAdmin(caller, &error))
+            return error;
+        QVector<WpsFormRow> forms;
+        QString dbError;
+        if (!context.repository->listWpsForms(&forms, &dbError))
+            return internalError(dbError);
+
+        QJsonArray items;
+        for (const WpsFormRow &form : forms) {
+            WpsFormRow copy = form;
+            copy.pendingCount = context.repository->countStagingPending(form.id, &dbError);
+            QJsonObject item;
+            item.insert(QStringLiteral("id"), QJsonValue(copy.id));
+            item.insert(QStringLiteral("name"), copy.name);
+            item.insert(QStringLiteral("token"), copy.token);
+            item.insert(QStringLiteral("path"),
+                        QStringLiteral("/api/integrations/wps/webhook/") + copy.token);
+            item.insert(QStringLiteral("targetSessionId"), QJsonValue(copy.targetSessionId));
+            // 绿灯 = Free（未定向）；黄灯 = 已重定向
+            item.insert(QStringLiteral("state"),
+                        copy.targetSessionId > 0 ? QStringLiteral("bound") : QStringLiteral("free"));
+            item.insert(QStringLiteral("pending"), copy.pendingCount);
+            item.insert(QStringLiteral("lastPushAt"), copy.lastPushAt);
+            item.insert(QStringLiteral("lastBindAt"), copy.lastBindAt);
+            item.insert(QStringLiteral("createdAt"), copy.createdAt);
+            items.append(item);
+        }
+        QJsonObject payload;
+        payload.insert(QStringLiteral("items"), items);
+        payload.insert(QStringLiteral("count"), items.size());
+        return jsonOk(payload);
+    });
+
+    router.add(QStringLiteral("POST"), QStringLiteral("/api/admin/wps/forms"),
+               [context](const HttpRequest &request) -> HttpResponse {
+        const ApiCaller caller = resolveCaller(context, request);
+        HttpResponse error;
+        if (!requireAdmin(caller, &error))
+            return error;
+        QJsonObject body;
+        if (!parseJsonObject(request, &body, &error))
+            return error;
+
+        QByteArray raw(24, 0);
+        for (int i = 0; i < raw.size(); ++i)
+            raw[i] = static_cast<char>(QRandomGenerator::system()->bounded(256));
+        const QString token = QString::fromLatin1(raw.toHex());
+        QString dbError;
+        qint64 newId = 0;
+        if (!context.repository->createWpsForm(
+                body.value(QStringLiteral("name")).toString().trimmed(), token, &newId, &dbError))
+            return internalError(dbError);
+
+        recordAudit(context, request, caller, QStringLiteral("wps.form.create"),
+                    QStringLiteral("新增 WPS 表单 #%1").arg(newId));
+        QJsonObject payload;
+        payload.insert(QStringLiteral("id"), QJsonValue(newId));
+        payload.insert(QStringLiteral("token"), token);
+        payload.insert(QStringLiteral("path"),
+                       QStringLiteral("/api/integrations/wps/webhook/") + token);
+        return jsonOk(payload);
+    });
+
+    router.add(QStringLiteral("PATCH"), QStringLiteral("/api/admin/wps/forms/:id"),
+               [context](const HttpRequest &request) -> HttpResponse {
+        const ApiCaller caller = resolveCaller(context, request);
+        HttpResponse error;
+        if (!requireAdmin(caller, &error))
+            return error;
+        const qint64 id = parseIdParam(request);
+        WpsFormRow form;
+        QString dbError;
+        if (id < 0 || !context.repository->wpsFormById(id, &form, &dbError))
+            return notFoundResponse(QStringLiteral("表单不存在"));
+        QJsonObject body;
+        if (!parseJsonObject(request, &body, &error))
+            return error;
+
+        const QString name = body.contains(QStringLiteral("name"))
+            ? body.value(QStringLiteral("name")).toString().trimmed()
+            : form.name;
+        const qint64 target = body.contains(QStringLiteral("targetSessionId"))
+            ? static_cast<qint64>(body.value(QStringLiteral("targetSessionId")).toDouble())
+            : form.targetSessionId;
+        if (!context.repository->updateWpsForm(id, name, target, &dbError))
+            return internalError(dbError);
+        return jsonOk();
+    });
+
+    router.add(QStringLiteral("POST"), QStringLiteral("/api/admin/wps/forms/:id/clear-target"),
+               [context](const HttpRequest &request) -> HttpResponse {
+        const ApiCaller caller = resolveCaller(context, request);
+        HttpResponse error;
+        if (!requireAdmin(caller, &error))
+            return error;
+        const qint64 id = parseIdParam(request);
+        WpsFormRow form;
+        QString dbError;
+        if (id < 0 || !context.repository->wpsFormById(id, &form, &dbError))
+            return notFoundResponse(QStringLiteral("表单不存在"));
+        if (!context.repository->updateWpsForm(id, form.name, 0, &dbError))
+            return internalError(dbError);
+        recordAudit(context, request, caller, QStringLiteral("wps.form.clear"),
+                    QStringLiteral("解除表单 #%1 的定向").arg(id));
+        return jsonOk();
+    });
+
+    router.add(QStringLiteral("DELETE"), QStringLiteral("/api/admin/wps/forms/:id"),
+               [context](const HttpRequest &request) -> HttpResponse {
+        const ApiCaller caller = resolveCaller(context, request);
+        HttpResponse error;
+        if (!requireAdmin(caller, &error))
+            return error;
+        const qint64 id = parseIdParam(request);
+        QString dbError;
+        if (id < 0 || !context.repository->deleteWpsForm(id, &dbError))
+            return internalError(dbError);
+        recordAudit(context, request, caller, QStringLiteral("wps.form.delete"),
+                    QStringLiteral("删除 WPS 表单 #%1（令牌立即失效）").arg(id));
         return jsonOk();
     });
 

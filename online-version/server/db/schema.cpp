@@ -5,6 +5,7 @@
 #include <QDebug>
 #include <QPair>
 #include <QSqlError>
+#include <QDateTime>
 #include <QSqlQuery>
 #include <QStringList>
 #include <QVariant>
@@ -311,6 +312,17 @@ CREATE TABLE IF NOT EXISTS wps_staging (
     edit_count  INTEGER NOT NULL DEFAULT 0
 ))sql"),
         QStringLiteral("CREATE INDEX IF NOT EXISTS idx_staging_pushed ON wps_staging(pushed_at)"),
+        QStringLiteral(R"sql(
+CREATE TABLE IF NOT EXISTS wps_forms (
+    id                INTEGER PRIMARY KEY AUTOINCREMENT,
+    name              TEXT    NOT NULL DEFAULT '',
+    form_id           TEXT    NOT NULL DEFAULT '',
+    token             TEXT    NOT NULL DEFAULT '',
+    target_session_id INTEGER NOT NULL DEFAULT 0,
+    last_push_at      TEXT    NOT NULL DEFAULT '',
+    last_bind_at      TEXT    NOT NULL DEFAULT '',
+    created_at        TEXT    NOT NULL
+))sql"),
         QStringLiteral("CREATE INDEX IF NOT EXISTS idx_staging_session ON wps_staging(session_id)"),
     };
 
@@ -321,6 +333,42 @@ CREATE TABLE IF NOT EXISTS wps_staging (
                 *errorMessage = QStringLiteral("建表失败：") + query.lastError().text();
             }
             return false;
+        }
+    }
+
+    if (!ensureColumn(database, QStringLiteral("wps_staging"), QStringLiteral("form_id"),
+                      QStringLiteral("INTEGER NOT NULL DEFAULT 0"), errorMessage))
+        return false;
+
+    // 老版本用「全局令牌 + 单一表单名」，升级后迁移成 wps_forms 的第一行
+    {
+        QSqlQuery countQuery(database);
+        if (countQuery.exec(QStringLiteral("SELECT COUNT(*) FROM wps_forms")) && countQuery.next()
+            && countQuery.value(0).toInt() == 0) {
+            QSqlQuery oldQuery(database);
+            QString oldToken, oldName, oldTarget;
+            if (oldQuery.exec(QStringLiteral("SELECT key, value FROM settings WHERE key IN "
+                                             "('wps.webhookToken','wps.formName','wps.sessionId')"))) {
+                while (oldQuery.next()) {
+                    const QString key = oldQuery.value(0).toString();
+                    const QString value = oldQuery.value(1).toString();
+                    if (key == QLatin1String("wps.webhookToken")) oldToken = value;
+                    else if (key == QLatin1String("wps.formName")) oldName = value;
+                    else if (key == QLatin1String("wps.sessionId")) oldTarget = value;
+                }
+            }
+            if (!oldToken.isEmpty()) {
+                QSqlQuery insert(database);
+                insert.prepare(QStringLiteral(
+                    "INSERT INTO wps_forms (name, token, target_session_id, created_at) "
+                    "VALUES (?, ?, ?, ?)"));
+                insert.addBindValue(oldName.isEmpty() ? QStringLiteral("WPS 签到表单") : oldName);
+                insert.addBindValue(oldToken);
+                insert.addBindValue(oldTarget.toLongLong());
+                insert.addBindValue(QDateTime::currentDateTime().toString(Qt::ISODate));
+                if (!insert.exec())
+                    return false;
+            }
         }
     }
 

@@ -18,6 +18,19 @@ struct StudentRow
     QString name;
 };
 
+/// 一张已绑定的 WPS 表单（一张表单一个令牌，推送按令牌归属）。
+struct WpsFormRow {
+    qint64 id = 0;
+    QString name;
+    QString formId;
+    QString token;
+    qint64 targetSessionId = 0;  ///< 0 = Free（未定向）
+    QString lastPushAt;
+    QString lastBindAt;
+    QString createdAt;
+    int pendingCount = 0;        ///< 待归档条数（查询时填充）
+};
+
 /// WPS 暂存池里的一条打卡记录（尚未归档到场次）。
 struct StagingRow
 {
@@ -34,6 +47,7 @@ struct StagingRow
     QString pushedAt;
     qint64 sessionId = 0;
     QString archivedAt;
+    qint64 formId = 0;  ///< 归属的 wps_forms.id
     QString aid;       ///< WPS 答卷 id，用于识别「同一条被修改」
     int editCount = 0; ///< 被修改的次数
 };

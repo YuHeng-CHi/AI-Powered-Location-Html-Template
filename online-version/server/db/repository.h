@@ -58,8 +58,19 @@ public:
                        const QString &initialStatus, SessionRow *created, QString *error);
     bool updateSession(const SessionRow &row, QString *error);
     bool deleteSession(qint64 id, QString *error);
+    // ---- WPS 表单（多表单管理）----
+    bool listWpsForms(QVector<WpsFormRow> *out, QString *error) const;
+    bool wpsFormById(qint64 id, WpsFormRow *out, QString *error) const;
+    bool wpsFormByToken(const QString &token, WpsFormRow *out, QString *error) const;
+    bool createWpsForm(const QString &name, const QString &token, qint64 *newId, QString *error);
+    bool updateWpsForm(qint64 id, const QString &name, qint64 targetSessionId, QString *error);
+    bool deleteWpsForm(qint64 id, QString *error);
+    bool touchWpsForm(qint64 id, const QString &pushAt, const QString &bindAt, QString *error);
+
     // ---- WPS 暂存池 ----
     bool insertStaging(const StagingRow &row, qint64 *newId, QString *error);
+    bool updateStagingFormId(qint64 id, qint64 formId, QString *error);
+    int countStagingPending(qint64 formId, QString *error) const;
     bool listStaging(int limit, bool onlyUnarchived, QVector<StagingRow> *out, QString *error) const;
     bool stagingById(qint64 id, StagingRow *out, QString *error) const;
     /// 按 WPS 答卷 id 找暂存记录（提交后被修改时用来原地更新）
