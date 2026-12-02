@@ -683,15 +683,32 @@
     const nameInput = document.querySelector(".wps-name[data-id='" + id + "']");
     const targetSelect = document.querySelector(".wps-target[data-id='" + id + "']");
     try {
-      await req("/api/admin/wps/forms/" + id, {
+      const payload = {
+        name: nameInput ? nameInput.value.trim() : formNameOf(id),
+        targetSessionId: targetSelect ? Number(targetSelect.value || 0) : 0
+      };
+      const first = await req("/api/admin/wps/forms/" + id, {
         method: "PATCH",
-        body: JSON.stringify({
-          name: nameInput ? nameInput.value.trim() : formNameOf(id),
-          targetSessionId: targetSelect ? Number(targetSelect.value || 0) : 0
-        })
+        body: JSON.stringify(payload)
       });
-      toast("已保存", "ok");
+      if (first && first.needsDecision) {
+        const yes = window.confirm(first.message + "\n\n" +
+          "点「确定」= 一起输出到该场次；点「取消」= 停止定向（暂存池保留，可去暂存池逐条删除）");
+        if (!yes) {
+          toast("已取消定向，暂存池原样保留", "warn");
+          await loadWpsForms();
+          return;
+        }
+        await req("/api/admin/wps/forms/" + id, {
+          method: "PATCH",
+          body: JSON.stringify(Object.assign({}, payload, { moveStaging: true }))
+        });
+        toast("已定向，暂存记录已输出", "ok");
+      } else {
+        toast("已保存", "ok");
+      }
       await loadWpsForms();
+      await loadStaging();
     } catch (err) {
       toast("保存失败：" + (err.message || err), "err");
     }
@@ -788,6 +805,11 @@
     }
     state.staging = data.items || [];
     const pending = state.staging.filter((item) => !item.archivedAt);
+    const dot = $("stagingDot");
+    if (dot) {
+      dot.textContent = pending.length ? "🟡" : "🟢";
+      dot.title = pending.length ? "暂存池有待处理记录" : "暂存池为空";
+    }
     $("stagingMeta").textContent = pending.length
       ? "共 " + pending.length + " 条待归档，空闲 " + (data.idleMinutes || 30) + " 分钟后自动归档"
       : "暂无待归档记录（WPS 推送会先落到这里）";
@@ -804,9 +826,11 @@
         const who = identified
           ? esc(item.studentName || "—") + " <small>" + esc(item.studentNo) + "</small>"
           : '<span class="badge warn">未识别</span>';
-        const action = identified
+        const claim = identified
           ? '<button type="button" class="btn btn-ghost btn-sm" data-claim="' + esc(item.id) + '">改认领</button>'
           : '<button type="button" class="btn btn-primary btn-sm" data-claim="' + esc(item.id) + '">认领</button>';
+        const action = claim + ' <button type="button" class="btn btn-ghost btn-sm" data-delstaging="' +
+          esc(item.id) + '">删除</button>';
         return "<tr>" +
           "<td>" + when + "</td>" +
           "<td>" + esc(item.person || "") + "</td>" +
@@ -816,6 +840,27 @@
           "</tr>";
       })
       .join("");
+  }
+
+  async function deleteStagingItem(id) {
+    try {
+      await req("/api/admin/staging/" + id, { method: "DELETE" });
+      toast("已删除该条", "ok");
+      await loadStaging();
+    } catch (err) {
+      toast("删除失败：" + (err.message || err), "err");
+    }
+  }
+
+  async function clearStaging() {
+    if (!window.confirm("清空暂存池内全部待归档记录？此操作不可恢复。")) return;
+    try {
+      const data = await req("/api/admin/staging/clear", { method: "POST", body: "{}" });
+      toast("已清空 " + (data.removed || 0) + " 条", "ok");
+      await loadStaging();
+    } catch (err) {
+      toast("清空失败：" + (err.message || err), "err");
+    }
   }
 
   async function archiveStaging() {
@@ -864,10 +909,14 @@
     if (refresh) refresh.addEventListener("click", () => loadStaging());
     const archive = $("btnStagingArchive");
     if (archive) archive.addEventListener("click", () => archiveStaging());
+    const clear = $("btnStagingClear");
+    if (clear) clear.addEventListener("click", () => clearStaging());
     const body = $("stagingBody");
     if (body) {
       body.addEventListener("click", (event) => {
         const btn = event.target.closest("[data-claim]");
+        const del = event.target.closest("[data-delstaging]");
+        if (del) return deleteStagingItem(del.getAttribute("data-delstaging"));
         if (btn) claimStaging(btn.getAttribute("data-claim"));
       });
     }

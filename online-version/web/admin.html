@@ -168,9 +168,10 @@
       <!-- 待归档签到（WPS 推送先进暂存池） -->
       <section class="panel" id="stagingPanel">
         <div class="toolbar">
-          <strong style="min-width: 96px">待归档签到</strong>
+          <strong style="min-width: 96px">暂存池 <span id="stagingDot" style="font-size:16px">🟢</span></strong>
           <span id="stagingMeta" class="muted grow">加载中…</span>
           <button type="button" class="btn btn-ghost btn-sm" id="btnStagingRefresh">刷新</button>
+          <button type="button" class="btn btn-ghost btn-sm" id="btnStagingClear">全部删除</button>
           <button type="button" class="btn btn-primary btn-sm" id="btnStagingArchive" disabled>归档到当前场次</button>
         </div>
         <div class="table-wrap" style="overflow-x: auto">
@@ -513,6 +514,6 @@
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
 <script src="src/js/api.js?v=2.2.1"></script>
-  <script src="src/js/admin.js?v=2.4.0"></script>
+  <script src="src/js/admin.js?v=2.5.0"></script>
 </body>
 </html>

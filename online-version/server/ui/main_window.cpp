@@ -30,6 +30,8 @@
 #include <QInputDialog>
 #include <QProcess>
 #include <QCloseEvent>
+#include <functional>
+#include <QDialog>
 #include <QHeaderView>
 #include <QTableWidget>
 #include <QStandardPaths>
@@ -410,6 +412,15 @@ QWidget *MainWindow::buildWpsPage()
     headRow->addWidget(addBtn);
     formLayout->addLayout(headRow);
 
+    auto *stagingRow = new QHBoxLayout;
+    m_wpsStagingLabel = new QLabel(QStringLiteral("🟢 暂存池为空"), formBox);
+    m_wpsStagingLabel->setStyleSheet(QStringLiteral("font-weight:600"));
+    stagingRow->addWidget(m_wpsStagingLabel);
+    auto *stagingBtn = new QPushButton(QStringLiteral("查看暂存池"), formBox);
+    stagingRow->addWidget(stagingBtn);
+    stagingRow->addStretch(1);
+    formLayout->addLayout(stagingRow);
+
     m_wpsTable = new QTableWidget(0, 5, formBox);
     m_wpsTable->setHorizontalHeaderLabels(
         {QStringLiteral("状态"), QStringLiteral("名称"), QStringLiteral("待归档"),
@@ -437,6 +448,7 @@ QWidget *MainWindow::buildWpsPage()
     layout->addWidget(formBox, 1);
 
     connect(addBtn, &QPushButton::clicked, this, &MainWindow::onAddWpsForm);
+    connect(stagingBtn, &QPushButton::clicked, this, &MainWindow::showStagingDialog);
     connect(m_wpsStart, &QPushButton::clicked, this, [this]() { startTunnel(false); });
     connect(m_wpsStop, &QPushButton::clicked, this, &MainWindow::onStopWpsTunnel);
     connect(m_wpsTable, &QTableWidget::itemChanged, this, [this](QTableWidgetItem *item) {
@@ -847,13 +859,46 @@ void MainWindow::refreshWpsForms()
             const QTableWidgetItem *nameItem = m_wpsTable->item(i, 1);
             if (!idItem || !nameItem)
                 return;
-            saveWpsFormRow(idItem->data(Qt::UserRole).toLongLong(), nameItem->text().trimmed(),
-                           targetBox->currentData().toLongLong());
+            const qint64 formId = idItem->data(Qt::UserRole).toLongLong();
+            const qint64 target = targetBox->currentData().toLongLong();
+            Repository *repository = m_controller->repository();
+            QString dbError;
+            const int pending = repository->countStagingPending(formId, &dbError);
+            if (target > 0 && pending > 0) {
+                const auto answer = QMessageBox::question(
+                    this, QStringLiteral("暂存池还有记录"),
+                    QStringLiteral("暂存池里有 %1 条该表单的记录。\n\n"
+                                   "「Yes」= 一起输出到该场次并完成定向\n"
+                                   "「No」= 停止定向（暂存池保留，可逐条删除）")
+                        .arg(pending),
+                    QMessageBox::Yes | QMessageBox::No, QMessageBox::No);
+                if (answer != QMessageBox::Yes) {
+                    refreshWpsForms();  // 还原下拉
+                    statusBar()->showMessage(QStringLiteral("已取消定向，暂存池保留"), 3000);
+                    return;
+                }
+                repository->updateWpsForm(formId, nameItem->text().trimmed(), target, &dbError);
+                refreshWpsForms();
+                notify(this, QStringLiteral("已定向"),
+                       QStringLiteral("暂存池里的 %1 条记录会在 1 分钟内自动输出到该场次")
+                           .arg(pending));
+                return;
+            }
+            saveWpsFormRow(formId, nameItem->text().trimmed(), target);
         });
     }
     m_wpsPopulating = false;
     m_wpsTable->resizeRowsToContents();
 
+    if (m_wpsStagingLabel) {
+        const int pendingAll = repository->countStagingPending(0, &error);
+        m_wpsStagingLabel->setText(pendingAll > 0
+            ? QStringLiteral("🟡 暂存池 %1 条待处理").arg(pendingAll)
+            : QStringLiteral("🟢 暂存池为空"));
+        m_wpsStagingLabel->setStyleSheet(
+            pendingAll > 0 ? QStringLiteral("color:#8a5a12;font-weight:600")
+                           : QStringLiteral("color:#1f7a6e;font-weight:600"));
+    }
     if (m_wpsTunnelLabel) {
         const bool ready = !m_wpsBase.isEmpty();
         m_wpsTunnelLabel->setText(ready ? QStringLiteral("● 已就绪") : QStringLiteral("● 未启动"));
@@ -882,6 +927,95 @@ void MainWindow::saveWpsFormRow(qint64 id, const QString &name, qint64 targetSes
     }
     refreshWpsForms();
     statusBar()->showMessage(QStringLiteral("已保存"), 2000);
+}
+
+void MainWindow::showStagingDialog()
+{
+    Repository *repository = m_controller->repository();
+    if (!repository)
+        return;
+
+    QDialog dialog(this);
+    dialog.setWindowTitle(QStringLiteral("暂存池"));
+    dialog.resize(640, 430);
+    auto *layout = new QVBoxLayout(&dialog);
+
+    auto *hint = new QLabel(
+        QStringLiteral("Free（未定向）表单的暂存记录 3 分钟后自动清理；"
+                       "已定向表单的打卡会实时入库。"),
+        &dialog);
+    hint->setObjectName(QStringLiteral("hint"));
+    hint->setWordWrap(true);
+    layout->addWidget(hint);
+
+    auto *table = new QTableWidget(0, 4, &dialog);
+    table->setHorizontalHeaderLabels({QStringLiteral("时间"), QStringLiteral("打卡人"),
+                                      QStringLiteral("状态"), QStringLiteral("操作")});
+    table->verticalHeader()->setVisible(false);
+    table->setColumnWidth(0, 130);
+    table->setColumnWidth(1, 220);
+    table->setColumnWidth(2, 80);
+    table->horizontalHeader()->setStretchLastSection(true);
+    layout->addWidget(table, 1);
+
+    auto reload = std::make_shared<std::function<void()>>();
+    *reload = [repository, table, reload]() {
+        QVector<StagingRow> rows;
+        QString error;
+        repository->listStaging(300, true, &rows, &error);
+        table->setRowCount(rows.size());
+        for (int i = 0; i < rows.size(); ++i) {
+            const StagingRow row = rows.at(i);
+            QString when = row.pushedAt;
+            when.replace(QLatin1Char('T'), QLatin1Char(' '));
+            table->setItem(i, 0, new QTableWidgetItem(when.mid(5, 16)));
+            table->setItem(i, 1, new QTableWidgetItem(
+                row.studentName.isEmpty() ? row.person : row.studentName));
+            table->setItem(i, 2, new QTableWidgetItem(row.status));
+            auto *ops = new QWidget(table);
+            auto *opsLayout = new QHBoxLayout(ops);
+            opsLayout->setContentsMargins(2, 2, 2, 2);
+            auto *del = new QPushButton(QStringLiteral("删除"), ops);
+            del->setFixedHeight(24);
+            opsLayout->addWidget(del);
+            opsLayout->addStretch(1);
+            table->setCellWidget(i, 3, ops);
+            const qint64 id = row.id;
+            QObject::connect(del, &QPushButton::clicked, table,
+                             [repository, reload, id]() {
+                                 QString err;
+                                 repository->deleteStaging(id, &err);
+                                 (*reload)();
+                             });
+        }
+    };
+
+    auto *buttons = new QHBoxLayout;
+    auto *clearAll = new QPushButton(QStringLiteral("全部删除"), &dialog);
+    auto *refresh = new QPushButton(QStringLiteral("刷新"), &dialog);
+    auto *close = new QPushButton(QStringLiteral("关闭"), &dialog);
+    buttons->addWidget(clearAll);
+    buttons->addWidget(refresh);
+    buttons->addStretch(1);
+    buttons->addWidget(close);
+    layout->addLayout(buttons);
+
+    QObject::connect(clearAll, &QPushButton::clicked, &dialog,
+                     [repository, reload, &dialog]() {
+                         if (QMessageBox::question(&dialog, QStringLiteral("全部删除"),
+                                                   QStringLiteral("清空暂存池内全部待处理记录？"))
+                             != QMessageBox::Yes)
+                             return;
+                         QString err;
+                         repository->clearStagingPending(0, &err);
+                         (*reload)();
+                     });
+    QObject::connect(refresh, &QPushButton::clicked, &dialog, [reload]() { (*reload)(); });
+    QObject::connect(close, &QPushButton::clicked, &dialog, &QDialog::accept);
+
+    (*reload)();
+    dialog.exec();
+    refreshWpsForms();
 }
 
 void MainWindow::clearWpsTarget(qint64 id)

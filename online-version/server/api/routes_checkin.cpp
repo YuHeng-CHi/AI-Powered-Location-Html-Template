@@ -1134,9 +1134,31 @@ void registerCheckinRoutes(Router &router, ApiContext &context)
         const qint64 target = body.contains(QStringLiteral("targetSessionId"))
             ? static_cast<qint64>(body.value(QStringLiteral("targetSessionId")).toDouble())
             : form.targetSessionId;
+
+        const int pending = context.repository->countStagingPending(id, &dbError);
+        // 定向时暂存池里有东西：必须先问用户「要不要把它们输出到新场次」
+        if (target > 0 && target != form.targetSessionId && pending > 0
+            && !body.contains(QStringLiteral("moveStaging"))) {
+            QJsonObject ask;
+            ask.insert(QStringLiteral("needsDecision"), true);
+            ask.insert(QStringLiteral("pending"), pending);
+            ask.insert(QStringLiteral("message"),
+                       QStringLiteral("暂存池还有 %1 条记录，是否一同输出到该场次？").arg(pending));
+            return jsonOk(ask);
+        }
+        const bool moveStaging =
+            body.value(QStringLiteral("moveStaging")).toBool(false);
+
         if (!context.repository->updateWpsForm(id, name, target, &dbError))
             return internalError(dbError);
-        return jsonOk();
+
+        int moved = 0;
+        if (moveStaging && target > 0)
+            moved = context.staging->archive({}, target, caller.describe(), request.peerAddress,
+                                             &dbError);
+        QJsonObject ok;
+        ok.insert(QStringLiteral("moved"), moved);
+        return jsonOk(ok);
     });
 
     router.add(QStringLiteral("POST"), QStringLiteral("/api/admin/wps/forms/:id/clear-target"),
@@ -1360,6 +1382,40 @@ void registerCheckinRoutes(Router &router, ApiContext &context)
         payload.insert(QStringLiteral("id"), QJsonValue(id));
         payload.insert(QStringLiteral("studentNo"), student.studentNo);
         payload.insert(QStringLiteral("studentName"), student.name);
+        return jsonOk(payload);
+    });
+
+    router.add(QStringLiteral("DELETE"), QStringLiteral("/api/admin/staging/:id"),
+               [context](const HttpRequest &request) -> HttpResponse {
+        const ApiCaller caller = resolveCaller(context, request);
+        HttpResponse error;
+        if (!requireAdmin(caller, &error))
+            return error;
+        const qint64 id = parseIdParam(request);
+        QString dbError;
+        if (id < 0 || !context.repository->deleteStaging(id, &dbError))
+            return internalError(dbError);
+        recordAudit(context, request, caller, QStringLiteral("staging.delete"),
+                    QStringLiteral("删除暂存记录 #%1").arg(id));
+        return jsonOk();
+    });
+
+    router.add(QStringLiteral("POST"), QStringLiteral("/api/admin/staging/clear"),
+               [context](const HttpRequest &request) -> HttpResponse {
+        const ApiCaller caller = resolveCaller(context, request);
+        HttpResponse error;
+        if (!requireAdmin(caller, &error))
+            return error;
+        QJsonObject body;
+        if (!parseJsonObject(request, &body, &error))
+            return error;
+        const qint64 formId = static_cast<qint64>(body.value(QStringLiteral("formId")).toDouble());
+        QString dbError;
+        const int removed = context.repository->clearStagingPending(formId, &dbError);
+        recordAudit(context, request, caller, QStringLiteral("staging.clear"),
+                    QStringLiteral("清空暂存 %1 条").arg(removed));
+        QJsonObject payload;
+        payload.insert(QStringLiteral("removed"), removed);
         return jsonOk(payload);
     });
 

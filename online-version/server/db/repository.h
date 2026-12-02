@@ -73,6 +73,11 @@ public:
     int countStagingPending(qint64 formId, QString *error) const;
     bool listStaging(int limit, bool onlyUnarchived, QVector<StagingRow> *out, QString *error) const;
     bool stagingById(qint64 id, StagingRow *out, QString *error) const;
+    bool deleteStaging(qint64 id, QString *error);
+    /// 清空未归档记录（formId>0 时只清该表单）
+    int clearStagingPending(qint64 formId, QString *error);
+    /// 删除「所属表单未定向（Free）」且超过 ttlMinutes 的未归档记录
+    int deleteStaleFreeStaging(int ttlMinutes, QString *error);
     /// 按 WPS 答卷 id 找暂存记录（提交后被修改时用来原地更新）
     bool stagingByAid(const QString &aid, StagingRow *out, QString *error) const;
     /// 原地更新一条暂存记录（答卷被修改）

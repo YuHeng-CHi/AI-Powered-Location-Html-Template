@@ -53,6 +53,7 @@ private slots:
     void clearWpsTarget(qint64 id);
     void copyWpsPath(qint64 id);
     void deleteWpsFormRow(qint64 id);
+    void showStagingDialog();
     void onOpenAttendance(qint64 sessionId);
     void updateStatusBar();
 
@@ -120,6 +121,7 @@ private:
     bool m_wpsPendingCreate = false;  ///< 隧道就绪后要自动执行「新建表单」
     bool m_wpsPopulating = false;     ///< 表格灌数据时屏蔽回写
     QLabel *m_wpsTunnelLabel = nullptr;
+    QLabel *m_wpsStagingLabel = nullptr;
     void startTunnel(bool forNewForm);
     QTableWidget *m_wpsTable = nullptr;
     QLabel *m_wpsInfo = nullptr;

@@ -179,6 +179,53 @@ bool Repository::updateStagingStudent(qint64 id, const QString &studentNo, qint6
     return true;
 }
 
+bool Repository::deleteStaging(qint64 id, QString *error)
+{
+    QSqlQuery query(connection());
+    query.prepare(QStringLiteral("DELETE FROM wps_staging WHERE id = ?"));
+    query.addBindValue(id);
+    if (!query.exec()) {
+        setError(error, QStringLiteral("删除暂存记录失败："), query);
+        return false;
+    }
+    return true;
+}
+
+int Repository::clearStagingPending(qint64 formId, QString *error)
+{
+    QSqlQuery query(connection());
+    if (formId > 0) {
+        query.prepare(QStringLiteral(
+            "DELETE FROM wps_staging WHERE archived_at = '' AND form_id = ?"));
+        query.addBindValue(formId);
+    } else {
+        query.prepare(QStringLiteral("DELETE FROM wps_staging WHERE archived_at = ''"));
+    }
+    if (!query.exec()) {
+        setError(error, QStringLiteral("清空暂存失败："), query);
+        return 0;
+    }
+    return query.numRowsAffected() > 0 ? query.numRowsAffected() : 0;
+}
+
+int Repository::deleteStaleFreeStaging(int ttlMinutes, QString *error)
+{
+    const QString cutoff = QDateTime::currentDateTime()
+                               .addSecs(-60 * qMax(1, ttlMinutes))
+                               .toString(Qt::ISODate);
+    QSqlQuery query(connection());
+    query.prepare(QStringLiteral(
+        "DELETE FROM wps_staging WHERE archived_at = '' AND pushed_at < ? "
+        "AND (form_id = 0 OR form_id IN "
+        "(SELECT id FROM wps_forms WHERE target_session_id = 0))"));
+    query.addBindValue(cutoff);
+    if (!query.exec()) {
+        setError(error, QStringLiteral("清理过期暂存失败："), query);
+        return 0;
+    }
+    return query.numRowsAffected() > 0 ? query.numRowsAffected() : 0;
+}
+
 bool Repository::latestStagingPush(QDateTime *out, bool *found, QString *error) const
 {
     if (found)
