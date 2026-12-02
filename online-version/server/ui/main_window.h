@@ -6,6 +6,7 @@
 
 class QComboBox;
 class QProcess;
+class QTableWidget;
 class QLabel;
 class QLineEdit;
 class QSpinBox;
@@ -46,8 +47,13 @@ private slots:
     void onStartWpsTunnel();
     void onStopWpsTunnel();
     void onCopyWpsUrl();
-    void refreshWpsStatus();
-    void onSaveWpsConfig();
+    void refreshWpsForms();
+    void onAddWpsForm();
+    void onSaveWpsForm();
+    void onClearWpsTarget();
+    void onCopyWpsPath();
+    void onDeleteWpsForm();
+    qint64 selectedWpsFormId() const;
     void onOpenAttendance(qint64 sessionId);
     void updateStatusBar();
 
@@ -107,8 +113,7 @@ private:
     QPushButton *m_wpsStart = nullptr;
     QPushButton *m_wpsStop = nullptr;
     QString m_wpsToken;
-    QLineEdit *m_wpsFormName = nullptr;
-    QComboBox *m_wpsTargetSession = nullptr;
+    QTableWidget *m_wpsTable = nullptr;
     QLabel *m_wpsInfo = nullptr;
 
     // 状态栏
