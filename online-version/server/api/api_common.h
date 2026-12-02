@@ -42,6 +42,14 @@ bool extractRows(const QJsonObject &body, const QVector<QStringList> &fieldAlias
 /// 便捷构造表头别名列表：headerAliases({"date", "日期"})。
 QStringList headerAliases(std::initializer_list<const char *> names);
 
+/// 会话 Cookie 名称（HttpOnly，前端拿不到，防 XSS 偷令牌）。
+inline constexpr const char *kSessionCookie = "ov_session";
+
+/// Set-Cookie：写入会话（maxAgeSeconds<=0 表示会话级）。
+QString sessionCookie(const QString &token, int maxAgeSeconds);
+/// Set-Cookie：清除会话。
+QString clearedSessionCookie();
+
 /// 生成带 UTF-8 文件名的下载响应（同时给出 ASCII 回退名）。
 HttpResponse attachmentResponse(const QByteArray &content, const QString &contentType,
                                 const QString &utf8FileName, const QString &asciiFileName);

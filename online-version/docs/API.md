@@ -1,4 +1,4 @@
-﻿# 正式发布版 API 契约（v2.1）
+﻿﻿# 正式发布版 API 契约（v2.2）
 
 > 与 v1（演示版）的差异：新增后台管理、数据导入导出、日志、数据库浏览、审计接口；
 > 登录页不再暴露演示账号；报告数据不再有前端兜底副本。
@@ -8,6 +8,13 @@
 ## 1. 通用约定
 
 ### 1.1 认证
+
+服务端接受两种凭据，优先级：`Authorization: Bearer` → `ov_session` Cookie。
+
+- 人类浏览器：登录/注册时下发 `Set-Cookie: ov_session=<token>; Path=/; HttpOnly; SameSite=Lax; Max-Age=…`，
+  之后打开页面无需再登录；
+- 脚本 / 机器：继续用 `Authorization: Bearer <token 或 ov_ 开头的 API Key>`；
+- 注销会同时撤销 token 并清除 Cookie。
 
 - 登录成功返回 64 位十六进制 Token；服务端 `auth_tokens` 表保存，7 天（记住我）/ 12 小时（否则）过期。
 - 受保护接口需带 `Authorization: Bearer <token>`。
@@ -38,20 +45,23 @@
 { "id": 1, "username": "admin", "displayName": "管理员", "role": "admin", "lastLoginAt": "2026-12-01T10:31:59+08:00" }
 ```
 
-`role` ∈ `admin` | `teacher` | `student`。
+`role` ∈ `admin` | `student`（v2.2 起移除 teacher）。
+用户对象另含 `studentId`（0 表示未绑定学生）。
 
 ## 2. 公共接口
 
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
 | GET | `/api/health` | `{ok,service,version,time,uptimeSeconds}` |
-| POST | `/api/auth/login` | `{username,password,remember}` → `{token,expiresAt,user}` |
+| POST | `/api/auth/login` | `{username,password,remember}` → `{token,expiresAt,user}`，并下发 `ov_session` Cookie |
+| POST | `/api/auth/register` | 学生自助注册：`{username,password,studentNo,displayName?,inviteCode?}`，成功即登录 |
 
 ## 3. 登录态接口（任意角色）
 
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
-| GET | `/api/auth/me` | 当前用户 |
+| GET | `/api/auth/students` | 公开：返回**尚未绑定账号**的学生（注册页下拉用） |
+| GET | `/api/auth/me` | 当前用户（Bearer 或 `ov_session` Cookie 均可） |
 | POST | `/api/auth/logout` | 撤销 Token（幂等） |
 | POST | `/api/auth/password` | `{oldPassword,newPassword}`，成功后该用户全部 Token 失效 |
 | GET | `/api/report` | 前台主数据（见下） |

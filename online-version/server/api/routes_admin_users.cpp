@@ -52,7 +52,9 @@ void registerAdminUserRoutes(Router &router, ApiContext &context)
         UserRow row;
         row.username = body.value(QStringLiteral("username")).toString().trimmed();
         row.displayName = body.value(QStringLiteral("displayName")).toString().trimmed();
-        row.role = body.value(QStringLiteral("role")).toString(QStringLiteral("teacher"));
+        row.role = body.value(QStringLiteral("role")).toString(QStringLiteral("student"));
+        row.studentId = static_cast<qint64>(
+            body.value(QStringLiteral("studentId")).toDouble());
         const QString password = body.value(QStringLiteral("password")).toString();
 
         QString dbError;
@@ -92,6 +94,9 @@ void registerAdminUserRoutes(Router &router, ApiContext &context)
             row.displayName = body.value(QStringLiteral("displayName")).toString().trimmed();
         if (body.value(QStringLiteral("role")).isString())
             row.role = body.value(QStringLiteral("role")).toString();
+        // 绑定/解绑学生：studentId=0 表示解绑
+        if (body.value(QStringLiteral("studentId")).isDouble())
+            row.studentId = static_cast<qint64>(body.value(QStringLiteral("studentId")).toDouble());
 
         // 不允许把最后一个管理员降级，否则后台将永久锁死
         if (previousRole == QLatin1String("admin") && row.role != QLatin1String("admin")) {

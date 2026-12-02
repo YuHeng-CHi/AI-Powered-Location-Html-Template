@@ -8,7 +8,7 @@
 
   const api = (window.OV && window.OV.api) || null;
 
-  const ROLE_LABELS = { admin: "管理员", teacher: "教师", student: "学生" };
+  const ROLE_LABELS = { admin: "管理员", student: "学生" };
   const STATUS_LABELS = {
     present: "正常",
     late: "迟到",
@@ -725,7 +725,10 @@
       .join("");
   }
 
-  function openUserModal(user) {
+  async function openUserModal(user) {
+    if (!state.students || !state.students.length) {
+      try { await loadStudents(""); } catch (err) { /* 忽略：仅影响绑定下拉 */ }
+    }
     const editing = !!user;
     openModal({
       title: editing ? "编辑用户" : "新增用户",
@@ -740,12 +743,23 @@
           name: "role",
           label: "角色",
           type: "select",
-          value: editing ? user.role : "teacher",
+          value: editing ? user.role : "student",
           options: [
+            { value: "student", label: "学生（只看自己的报告）" },
             { value: "admin", label: "管理员（可进入后台）" },
-            { value: "teacher", label: "教师（只看前台报告）" },
-            { value: "student", label: "学生" },
           ],
+        },
+        {
+          name: "studentId",
+          label: "绑定学生",
+          type: "select",
+          value: editing && user.studentId ? String(user.studentId) : "",
+          options: [{ value: "", label: "不绑定" }].concat(
+            (state.students || []).map((s) => ({
+              value: String(s.id),
+              label: s.studentNo + " · " + s.name,
+            }))
+          ),
         },
         editing
           ? null
@@ -755,7 +769,11 @@
         if (editing) {
           await req("/api/admin/users/" + user.id, {
             method: "PATCH",
-            body: { displayName: values.displayName.trim(), role: values.role },
+            body: {
+              displayName: values.displayName.trim(),
+              role: values.role,
+              studentId: values.studentId ? Number(values.studentId) : 0,
+            },
           });
           toast("已保存", "ok");
         } else {
@@ -766,6 +784,7 @@
               username: values.username.trim(),
               displayName: values.displayName.trim(),
               role: values.role,
+              studentId: values.studentId ? Number(values.studentId) : 0,
               password: values.password,
             },
           });
@@ -1266,7 +1285,7 @@
     });
 
     // 用户
-    $("btnNewUser").addEventListener("click", () => openUserModal(null));
+    $("btnNewUser").addEventListener("click", () => { openUserModal(null); });
     $("userRows").addEventListener("click", (event) => {
       const editId = event.target.getAttribute && event.target.getAttribute("data-user-edit");
       const pwdId = event.target.getAttribute && event.target.getAttribute("data-user-pwd");

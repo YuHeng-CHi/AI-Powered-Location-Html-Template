@@ -1,5 +1,6 @@
 #include "api_context.h"
 
+#include "api_common.h"
 #include "auth/api_key.h"
 #include "core/logging.h"
 #include "db/repository.h"
@@ -27,7 +28,10 @@ QString ApiCaller::describe() const
 ApiCaller resolveCaller(const ApiContext &context, const HttpRequest &request)
 {
     ApiCaller caller;
-    const QString token = request.bearerToken();
+    // 优先 Bearer（脚本/机器调用），没有则回落到 HttpOnly Cookie（浏览器免登录）
+    QString token = request.bearerToken();
+    if (token.isEmpty())
+        token = request.cookie(QString::fromLatin1(kSessionCookie));
     if (token.isEmpty())
         return caller;
 

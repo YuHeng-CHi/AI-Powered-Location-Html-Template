@@ -15,6 +15,7 @@ struct AuthUser
     QString username;
     QString displayName;
     QString role;
+    qint64 studentId = 0; ///< 绑定的学生（0 = 未绑定）
     QString lastLoginAt; ///< ISO-8601，可为空（从未登录）
 };
 

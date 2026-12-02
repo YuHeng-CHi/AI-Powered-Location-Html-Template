@@ -163,10 +163,7 @@
   }
 
   async function requireAuth() {
-    if (!getToken()) {
-      redirectToLogin("index.html");
-      throw new ApiError("未登录，正在跳转登录页", 401, "unauthorized");
-    }
+    // 没有本地 token 也先问一次服务端：HttpOnly Cookie 可能是有效的（记住登录）
     try {
       return await me({ handleUnauthorized: false });
     } catch (err) {
@@ -187,6 +184,14 @@
     clearSession,
     request,
     login,
+    register: (payload) =>
+      request("/api/auth/register", {
+        method: "POST",
+        auth: false,
+        handleUnauthorized: false,
+        body: payload,
+      }),
+    availableStudents: () => request("/api/auth/students", { auth: false }),
     me,
     logout,
     requireAuth,

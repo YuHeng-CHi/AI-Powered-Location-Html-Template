@@ -54,7 +54,8 @@ struct UserRow
     qint64 id = 0;
     QString username;
     QString displayName;
-    QString role;      ///< admin / teacher / student
+    QString role;      ///< admin / student（v2.2 起不再有 teacher）
+    qint64 studentId = 0; ///< 绑定的学生（0 = 未绑定；学生账号注册时指定）
     QString createdAt;
     QString lastLoginAt;
 };

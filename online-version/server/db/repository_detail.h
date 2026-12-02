@@ -99,7 +99,7 @@ inline const QStringList &validStatuses()
 inline const QStringList &validRoles()
 {
     static const QStringList roles = {
-        QStringLiteral("admin"), QStringLiteral("teacher"), QStringLiteral("student"),
+        QStringLiteral("admin"), QStringLiteral("student"),
     };
     return roles;
 }

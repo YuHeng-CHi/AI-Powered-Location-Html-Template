@@ -14,6 +14,31 @@ QString utf8Text(const char *text)
     return QString::fromUtf8(text);
 }
 
+/// 文本类资源才值得压缩（WebP/JPEG/PNG 已经是压缩格式）。
+bool isCompressible(const QString &path)
+{
+    static const QStringList suffixes = {
+        QStringLiteral("html"), QStringLiteral("htm"), QStringLiteral("css"),
+        QStringLiteral("js"), QStringLiteral("mjs"), QStringLiteral("json"),
+        QStringLiteral("svg"), QStringLiteral("txt"), QStringLiteral("md"),
+    };
+    return suffixes.contains(QFileInfo(path).suffix().toLower());
+}
+
+/// 只有"内容不会变"的资源才允许长缓存：图片、字体。
+/// HTML / CSS / JS 绝不能长缓存——改完样式用户看不到，
+/// 只能靠 Ctrl+F5 才发现，这正是踩过的坑。
+bool isImmutableAsset(const QString &path)
+{
+    static const QStringList suffixes = {
+        QStringLiteral("png"),  QStringLiteral("jpg"),  QStringLiteral("jpeg"),
+        QStringLiteral("webp"), QStringLiteral("gif"),  QStringLiteral("ico"),
+        QStringLiteral("svg"),  QStringLiteral("woff"), QStringLiteral("woff2"),
+        QStringLiteral("ttf"),
+    };
+    return suffixes.contains(QFileInfo(path).suffix().toLower());
+}
+
 QString mimeTypeForPath(const QString &path)
 {
     const QString suffix = QFileInfo(path).suffix().toLower();
@@ -91,9 +116,11 @@ bool escapesRoot(const QString &relative)
 
 namespace ov {
 
-StaticFileServer::StaticFileServer(const QString &rootDir, const QString &defaultPage)
+StaticFileServer::StaticFileServer(const QString &rootDir, const QString &defaultPage,
+                                SiteMode mode)
     : m_rootDir(QDir(rootDir).absolutePath())
     , m_defaultPage(defaultPage.isEmpty() ? QStringLiteral("login.html") : defaultPage)
+    , m_mode(mode)
 {
     while (m_defaultPage.startsWith(QLatin1Char('/')))
         m_defaultPage.remove(0, 1);
@@ -132,8 +159,11 @@ bool StaticFileServer::serve(const HttpRequest &request, HttpResponse *response)
     const QDir root(m_rootDir);
 
     if (cleaned == QLatin1String("/") || cleaned == QLatin1String(".")) {
-        // 根路径统一跳登录页（相对 Location，避免泄露监听地址）。
-        *response = HttpResponse::redirect(302, QLatin1Char('/') + m_defaultPage);
+        // 审核模式：根路径进个人空间；正常模式：进登录页。
+        // 都用相对 Location，避免泄露监听地址。
+        const QString target = m_mode == SiteMode::Review ? QStringLiteral("space/")
+                                                          : m_defaultPage;
+        *response = HttpResponse::redirect(302, QLatin1Char('/') + target);
         return true;
     }
 
@@ -150,6 +180,16 @@ bool StaticFileServer::serve(const HttpRequest &request, HttpResponse *response)
         return true;
     }
 
+    // 审核模式白名单：只放行 /space/ 下的内容。
+    // 登录页、后台页、前端脚本与业务图片全部 404——这是"绝对不出现注册信息"的硬保证，
+    // 不依赖"页面上没有链接"，而是根本取不到文件。
+    if (m_mode == SiteMode::Review
+        && relative != QLatin1String("space")
+        && !relative.startsWith(QLatin1String("space/"))) {
+        *response = notFoundPage();
+        return true;
+    }
+
     // 拼到根目录后再次用 relativeFilePath 判定是否逃逸（Windows 盘符/大小写一并覆盖）。
     const QString candidate = root.absoluteFilePath(relative);
     const QString rootRelative = root.relativeFilePath(candidate);
@@ -158,11 +198,19 @@ bool StaticFileServer::serve(const HttpRequest &request, HttpResponse *response)
         return true;
     }
 
-    const QFileInfo info(candidate);
+    // 目录：只认目录下的 index.html，绝不列目录。
+    QString filePath = candidate;
+    QFileInfo info(filePath);
     if (info.isDir()) {
-        // 不提供目录列表（根路径已在上面处理）。
-        *response = notFoundPage();
-        return true;
+        const QString indexCandidate =
+            QDir(filePath).absoluteFilePath(QStringLiteral("index.html"));
+        const QFileInfo indexInfo(indexCandidate);
+        if (!indexInfo.exists() || !indexInfo.isFile()) {
+            *response = notFoundPage();
+            return true;
+        }
+        filePath = indexCandidate;
+        info = QFileInfo(filePath);
     }
     if (!info.exists() || !info.isFile()) {
         *response = notFoundPage();
@@ -194,8 +242,39 @@ bool StaticFileServer::serve(const HttpRequest &request, HttpResponse *response)
 
     *response = ov::HttpResponse();
     response->status = 200;
-    response->setHeader(QStringLiteral("Content-Type"), mimeTypeForPath(cleaned));
-    response->setHeader(QStringLiteral("Cache-Control"), QStringLiteral("no-store"));
+    response->setHeader(QStringLiteral("Content-Type"), mimeTypeForPath(filePath));
+    // 图片/字体长缓存；其余（HTML/CSS/JS）每次协商，命中 ETag 走 304 也很便宜
+    response->setHeader(QStringLiteral("Cache-Control"),
+                        isImmutableAsset(filePath)
+                            ? QStringLiteral("public, max-age=604800")
+                            : QStringLiteral("no-cache"));
+
+    // ETag = 大小 + 修改时间：再次访问命中即 304，省掉整包传输。
+    const QString etag = QStringLiteral("\"%1-%2\"")
+                             .arg(info.size())
+                             .arg(info.lastModified().toSecsSinceEpoch());
+    response->setHeader(QStringLiteral("ETag"), etag);
+
+    const QString ifNoneMatch = request.header(QStringLiteral("if-none-match"));
+    if (!ifNoneMatch.isEmpty() && ifNoneMatch == etag) {
+        response->status = 304;
+        response->body.clear();
+        return true;
+    }
+
+    // 文本资源做 deflate（图片/字体已经是压缩格式，再压只是浪费 CPU）。
+    const QString acceptEncoding = request.header(QStringLiteral("accept-encoding")).toLower();
+    if (isCompressible(filePath) && data.size() > 1024
+        && acceptEncoding.contains(QLatin1String("deflate"))) {
+        const QByteArray compressed = qCompress(data, 6).mid(4); // 去掉 4 字节自带头
+        if (compressed.size() < data.size()) {
+            response->body = compressed;
+            response->setHeader(QStringLiteral("Content-Encoding"), QStringLiteral("deflate"));
+            response->setHeader(QStringLiteral("Vary"), QStringLiteral("Accept-Encoding"));
+            return true;
+        }
+    }
+
     response->body = data;
     return true;
 }

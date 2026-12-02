@@ -56,6 +56,13 @@ function animate(duration, onFrame) {
    points: [{label, value, extra}] value 0-100
    ------------------------------------------------------------ */
 function lineChart(cv, tipEl, points) {
+  // 没有场次时直接清空：Math.max(...[]) 是 -Infinity，会把坐标算成 NaN
+  if (!points || !points.length) {
+    const { ctx, w, h } = setupCanvas(cv);
+    ctx.clearRect(0, 0, w, h);
+    if (tipEl) tipEl.style.display = "none";
+    return;
+  }
   const PAD = { l: 46, r: 18, t: 16, b: 30 };
   let hoverIdx = -1;
   let geo = null; // 缓存几何信息供 hover 使用
@@ -303,6 +310,11 @@ function donutChart(cv, segments, centerLabel) {
    bars: [{label, value, color}]
    ------------------------------------------------------------ */
 function barChart(cv, bars) {
+  if (!bars || !bars.length) {
+    const { ctx, w, h } = setupCanvas(cv);
+    ctx.clearRect(0, 0, w, h);
+    return;
+  }
   function draw(prog) {
     const { ctx, w, h } = setupCanvas(cv);
     const PAD = { l: 40, r: 14, t: 14, b: 26 };

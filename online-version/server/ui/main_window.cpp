@@ -16,6 +16,7 @@
 
 #include <QApplication>
 #include <QClipboard>
+#include <QComboBox>
 #include <QDesktopServices>
 #include <QDir>
 #include <QFileInfo>
@@ -28,6 +29,7 @@
 #include <QMessageBox>
 #include <QPushButton>
 #include <QSpinBox>
+#include <QSignalBlocker>
 #include <QStatusBar>
 #include <QTabWidget>
 #include <QTimer>
@@ -88,6 +90,7 @@ MainWindow::MainWindow(const AppPaths &paths, const AppSettings &settings, int s
     resize(1320, 880);
 
     m_controller = new ServiceController(paths, this);
+    m_controller->setSiteMode(settings.siteMode);
 
     QString error;
     if (!m_controller->openDatabase(&error)) {
@@ -159,6 +162,20 @@ void MainWindow::buildUi(const AppSettings &settings)
     headerLayout->addLayout(titles);
     headerLayout->addSpacing(16);
 
+    auto *profileLabel = new QLabel(QStringLiteral("模式"), header);
+    profileLabel->setObjectName(QStringLiteral("hint"));
+    m_profileBox = new QComboBox(header);
+    m_profileBox->addItem(QStringLiteral("本地测试 · 签到网站"), QStringLiteral("local"));
+    m_profileBox->addItem(QStringLiteral("公网审核 · 个人空间"), QStringLiteral("public"));
+    m_profileBox->setFixedWidth(170);
+    m_profileBox->setToolTip(
+        QStringLiteral("本地测试：127.0.0.1:8080，完整签到应用，只有本机能访问。\n"
+                       "公网审核：0.0.0.0:80，只开放个人空间 /space/。\n"
+                       "两者端口不同，可以同时运行。"));
+    headerLayout->addWidget(profileLabel);
+    headerLayout->addWidget(m_profileBox);
+    headerLayout->addSpacing(6);
+
     auto *hostLabel = new QLabel(QStringLiteral("地址"), header);
     hostLabel->setObjectName(QStringLiteral("hint"));
     m_hostEdit = new QLineEdit(settings.host, header);
@@ -226,7 +243,34 @@ void MainWindow::buildUi(const AppSettings &settings)
     statusBar()->addWidget(m_statusService);
     statusBar()->addWidget(new QLabel(QStringLiteral("   "), this));
     statusBar()->addWidget(m_statusRequests);
+    m_profileHint = new QLabel(this);
+    m_profileHint->setObjectName(QStringLiteral("hint"));
+    statusBar()->addPermanentWidget(m_profileHint);
     statusBar()->addPermanentWidget(m_statusDb);
+
+    {
+        // 初始化档位：不触发保存，先静音再套用
+        const QSignalBlocker blocker(m_profileBox);
+        const int index = m_profileBox->findData(settings.profile);
+        m_profileBox->setCurrentIndex(index >= 0 ? index : 0);
+    }
+    applyProfile(currentProfile());
+
+    connect(m_profileBox, &QComboBox::currentIndexChanged, this, [this](int) {
+        applyProfile(currentProfile());
+        AppSettings settings = AppSettings::load(m_paths);
+        settings.profile = currentProfile();
+        settings.siteMode = m_controller->siteMode();
+        settings.host = m_hostEdit->text().trimmed();
+        settings.port = static_cast<quint16>(m_portSpin->value());
+        QString error;
+        if (!settings.save(m_paths, &error))
+            qWarning().noquote() << "保存档位失败：" << error;
+        qInfo().noquote() << QStringLiteral("[ui] 运行档位切换为 %1（%2:%3，站点模式 %4）")
+                                 .arg(settings.profile, settings.host)
+                                 .arg(settings.port)
+                                 .arg(settings.siteMode);
+    });
 
     connect(m_startButton, &QPushButton::clicked, this, &MainWindow::startService);
     connect(m_stopButton, &QPushButton::clicked, this, &MainWindow::stopService);
@@ -345,6 +389,25 @@ QWidget *MainWindow::buildSettingsPage()
     for (QPushButton *button : {backupBtn, purgeBtn, openDataBtn, openLogBtn})
         maintLayout->addWidget(button);
 
+    // ---- 站点模式：审核期只要个人空间，通过后一键切回完整应用 ----
+    auto *modeRow = new QHBoxLayout;
+    auto *modeLabel = new QLabel(QStringLiteral("站点模式"), maintBox);
+    modeLabel->setFixedWidth(88);
+    m_siteModeBox = new QComboBox(maintBox);
+    m_siteModeBox->addItem(QStringLiteral("完整应用 · app"), QStringLiteral("app"));
+    m_siteModeBox->addItem(QStringLiteral("审核模式 · 只开个人空间"), QStringLiteral("review"));
+    m_siteModeBox->setCurrentIndex(AppSettings::load(m_paths).isReviewMode() ? 1 : 0);
+    modeRow->addWidget(modeLabel);
+    modeRow->addWidget(m_siteModeBox, 1);
+    maintLayout->addLayout(modeRow);
+
+    auto *modeHint = new QLabel(
+        QStringLiteral("审核模式下只对外提供 /space/ 个人空间页；登录页、后台页、前端脚本"
+                       "一律返回 404。切换后需重启服务生效。"), maintBox);
+    modeHint->setObjectName(QStringLiteral("hint"));
+    modeHint->setWordWrap(true);
+    maintLayout->addWidget(modeHint);
+
     auto *meta = new QLabel(QStringLiteral("数据库：%1\n静态目录：%2\n日志目录：%3")
                                 .arg(m_paths.dbPath, m_paths.webRoot, m_paths.logDir),
                             maintBox);
@@ -363,6 +426,22 @@ QWidget *MainWindow::buildSettingsPage()
     });
     connect(openLogBtn, &QPushButton::clicked, this, [this]() {
         QDesktopServices::openUrl(QUrl::fromLocalFile(m_paths.logDir));
+    });
+
+    connect(m_siteModeBox, &QComboBox::currentIndexChanged, this, [this](int) {
+        AppSettings settings = AppSettings::load(m_paths);
+        settings.siteMode = m_siteModeBox->currentData().toString();
+        QString error;
+        if (!settings.save(m_paths, &error)) {
+            notify(this, QStringLiteral("保存失败"),
+                   QStringLiteral("配置文件写入失败：%1").arg(error));
+            return;
+        }
+        m_controller->setSiteMode(settings.siteMode);
+        qInfo().noquote() << QStringLiteral("[ui] 站点模式切换为 %1").arg(settings.siteMode);
+        notify(this, QStringLiteral("站点模式已切换"),
+               QStringLiteral("当前：%1\n\n重启服务后生效。")
+                   .arg(m_siteModeBox->currentText()));
     });
 
     return page;
@@ -413,6 +492,42 @@ QString MainWindow::serviceUrl() const
     return localAddress(static_cast<quint16>(m_portSpin->value()));
 }
 
+QString MainWindow::currentProfile() const
+{
+    if (!m_profileBox)
+        return QStringLiteral("local");
+    const QString value = m_profileBox->currentData().toString();
+    return value.isEmpty() ? QStringLiteral("local") : value;
+}
+
+void MainWindow::applyProfile(const QString &profile)
+{
+    const bool isPublic = profile.compare(QStringLiteral("public"), Qt::CaseInsensitive) == 0;
+
+    // 档位决定监听参数与站点模式，避免"公网审核却开着登录页"这类错配。
+    if (isPublic) {
+        m_hostEdit->setText(QStringLiteral("0.0.0.0"));
+        m_portSpin->setValue(80);
+        m_controller->setSiteMode(QStringLiteral("review"));
+    } else {
+        m_hostEdit->setText(QStringLiteral("127.0.0.1"));
+        m_portSpin->setValue(8080);
+        m_controller->setSiteMode(QStringLiteral("app"));
+    }
+
+    if (m_profileHint) {
+        m_profileHint->setText(isPublic
+            ? QStringLiteral("公网审核 · 80 · 只开 /space/")
+            : QStringLiteral("本地测试 · 8080 · 完整应用"));
+    }
+
+    // 运行中不允许改监听参数，避免"看着改了其实没生效"
+    const bool running = m_controller && m_controller->serviceRunning();
+    m_hostEdit->setEnabled(!running);
+    m_portSpin->setEnabled(!running);
+    m_profileBox->setEnabled(!running);
+}
+
 void MainWindow::startService()
 {
     qInfo().noquote() << QStringLiteral("[ui] 启动服务：开始 %1").arg(UiWatchdog::stamp());
@@ -427,21 +542,31 @@ void MainWindow::startService()
 
     QString error;
     if (!m_controller->startService(host, port, &error)) {
+        QString hint = QStringLiteral("常见原因：端口被占用，或地址格式不正确（可用 0.0.0.0）。");
+        if (port == 80) {
+            hint = QStringLiteral(
+                "80 端口被占用——通常说明「公网审核站」已经在运行了"
+                "（由 scripts\\review-site.ps1 常驻守护托管）。\n\n"
+                "审核站不需要在这里手动启动；要测试签到网站，"
+                "请把上面的「模式」切到「本地测试」，用 8080 端口启动。");
+        }
         QMessageBox::critical(this, QStringLiteral("启动失败"),
-                              QStringLiteral("监听 %1:%2 失败：\n%3\n\n"
-                                             "常见原因：端口被占用，或地址格式不正确（可用 0.0.0.0）。")
+                              QStringLiteral("监听 %1:%2 失败：\n%3\n\n%4")
                                   .arg(host)
                                   .arg(port)
-                                  .arg(error));
+                                  .arg(error, hint));
         return;
     }
 
-    // 记住本次使用的监听参数
+    // 记住本次使用的监听参数与档位（不再强制开启"自动启动"）
     AppSettings settings = AppSettings::load(m_paths);
     settings.host = host;
     settings.port = port;
-    settings.autoStartService = true;
-    settings.save(m_paths);
+    settings.profile = currentProfile();
+    settings.siteMode = m_controller->siteMode();
+    QString saveError;
+    if (!settings.save(m_paths, &saveError))
+        qWarning().noquote() << "保存监听参数失败：" << saveError;
 }
 
 void MainWindow::stopService()
@@ -457,6 +582,8 @@ void MainWindow::onServiceStateChanged(bool running)
     m_stopButton->setEnabled(running);
     m_hostEdit->setEnabled(!running);
     m_portSpin->setEnabled(!running);
+    if (m_profileBox)
+        m_profileBox->setEnabled(!running);
     updateStatusBar();
     onRefreshOverview();
 }

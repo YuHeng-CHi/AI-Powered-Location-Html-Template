@@ -1,8 +1,8 @@
-﻿# 课堂签到小助手 · 正式发布版
+﻿﻿# 课堂签到小助手 · 正式发布版
 
 校园课堂签到汇总系统（联网版）。Qt6 + C++17 + SQLite 单文件后端，配套 Web 前台、Web 后台管理与 Qt6 桌面控制台。
 
-> 版本 **2.1.0** · 数据全部存放在本机 `data/attendance.db`，不出校园。
+> 版本 **2.2.0** · 数据全部存放在本机 `data/attendance.db`，不出校园。
 
 ---
 
@@ -52,16 +52,24 @@ powershell -ExecutionPolicy Bypass -File start.ps1 -Headless -Port 8080
 | 后台管理 | `http://<服务器>:8080/admin.html` |
 | 健康检查 | `http://<服务器>:8080/api/health` |
 
-### 2.4 默认账号（**首次部署后请立即修改**）
+### 2.4 账号模型（v2.2）
 
-| 账号 | 口令 | 角色 | 能做什么 |
-| --- | --- | --- | --- |
-| `admin` | `Admin@2026` | 管理员 | 前台报告 + 后台全部管理功能 |
-| `teacher` | `Class@2026` | 教师 | 仅前台报告与导出 |
+只有两种角色：**管理员（admin）** 和 **学生（student）**，不再有 teacher。
 
-改密入口：后台管理 → **系统设置 → 修改我的密码**；或桌面控制台 → **用户 → 重置密码**。
+| 账号 | 来源 | 能做什么 |
+| --- | --- | --- |
+| `admin` | 首次建库自动创建 | 前台报告 + 后台全部管理功能 |
+| 学生账号 | **登录页自助注册**，注册时选择自己的学号完成绑定 | 只能看自己的报告 |
 
-> 登录页**不再**显示与填入任何默认口令。默认口令只写在这里与数据库种子中。
+- **注册即绑定**：一个学生只能绑定一个账号（服务端强约束，重复绑定返回 409）；
+- **注册即登录**：注册成功直接进主页，并写入 HttpOnly Cookie；
+- **免登录**：会话同时下发 `Set-Cookie: ov_session=…; HttpOnly; SameSite=Lax`，
+  下次打开页面不用再登录（脚本/机器仍可用 `Authorization: Bearer`）；
+- **邀请码可选**：管理员在「系统设置」加 `class.inviteCode` 后，注册必须填邀请码；
+- **忘记密码**：`attendance_server.exe --reset-admin-password`（随机生成并打印），
+  或 `--reset-admin-password --password 你的新密码`。
+
+> 登录页不显示任何默认口令。首次部署后请立刻用上面的命令重置管理员密码。
 
 ---
 
@@ -167,6 +175,303 @@ powershell -ExecutionPolicy Bypass -File start.ps1 -Headless -Port 8080
 
 ---
 
+## 5.5 静态资源与加载性能（v2.2）
+
+> **原则：不改样式，只优化传输。**
+> 早期版本曾把楼体矢量图换成 WebP 位图、把照片降分辨率——视觉上有损失，已全部回滚。
+
+### 现状：资源保持原样
+
+| 资源 | 体积 | 说明 |
+| --- | --- | --- |
+| `web/assets/building_corner.svg` | 11.87 MB | 楼体矢量背景，**保持原样** |
+| `web/assets/campus-road.jpg` | 405 KB | 校园照片，原始分辨率 |
+| `web/assets/campus-building.jpg` | 528 KB | 校园照片，原始分辨率 |
+| `assets-src/opt/*.webp` | 合计 ~0.4 MB | 之前生成的位图，**已不引用**，仅留档备选 |
+
+### 真正的优化：传输层
+
+| 手段 | 效果 | 视觉影响 |
+| --- | --- | --- |
+| `deflate` 压缩文本类资源 | SVG **11.87 MB → 3.71 MB** | 无（矢量原样） |
+| `ETag` + 304 | 二次访问不重复下载 | 无 |
+| `Cache-Control: max-age=604800` | `/src` `/assets` 缓存 7 天 | 无 |
+
+### 实测（Fast 3G / 205 KB/s，Edge + CDP 限速）
+
+| 指标 | 结果 | 含义 |
+| --- | --- | --- |
+| DOMContentLoaded | **0.58 s** | 页面结构就绪，可以开始操作 |
+| loadEvent | 22.2 s | 楼体背景图下载完成（装饰图，不挡操作） |
+| 总下载 | 3.83 MB | 压缩后的 SVG + 页面本身 |
+
+要点：12 MB 的楼体图是 **CSS 背景**，不参与首屏阻塞。
+页面 0.58 秒就能用，背景慢慢刷出来；在千兆/校园网里基本无感。
+
+### 如果以后想换回轻量版
+
+`assets-src/opt/` 里留着 `building-2048.webp`（177 KB）、`building-1280.webp`（49 KB）
+以及两张照片的 WebP。把 `web/src/css/building.css` 里的一行改回去、再把文件拷回 `web/assets/` 即可，
+但要注意：**位图在超大屏上会比矢量糊**，这属于改变样式，需你确认后再做。
+## 5.6 站点模式：审核期只开放个人空间
+
+备案/上架审核时，网站不能是「未备案就先上线的应用」形态。本项目内置 **审核模式**：
+打开后对外**只有一页个人空间**，登录页、后台页、前端脚本、业务图片全部 404。
+
+| 请求 | `app`（完整应用） | `review`（审核模式） |
+| --- | --- | --- |
+| `/` | 302 → `/login.html` | 302 → `/space/` |
+| `/space/` | 200（可访问） | **200**（唯一对外页面） |
+| `/login.html` `/index.html` `/admin.html` | 200 | **404** |
+| `/src/**` `/assets/**` | 200 | **404** |
+| `/api/**` | 全部可用 | **除 `/api/health` 外全部 404** |
+
+这不是「页面上不放链接」的软隐藏，而是**取不到文件**的硬隔离——
+所以不可能从站点里翻出任何注册/登录/学生信息。
+
+**接口也一并关掉**：`/api/auth/register` 本身就是注册接口，页面藏得住、接口藏不住。
+审核模式下除 `/api/health` 外所有 API 返回 404。桌面控制台直接读 SQLite，不依赖 HTTP API，
+所以关掉不影响管理端使用。
+
+### 怎么切换
+
+三种方式，任选一种（改完重启服务生效）：
+
+1. **桌面控制台 → 设置 → 站点模式**，下拉选择 `完整应用 · app` / `审核模式 · 只开个人空间`；
+2. 改 `data/config.json`：`"siteMode": "review"` 或 `"app"`；
+3. 命令行临时覆盖：`attendance_server.exe --headless --site-mode review`。
+
+> 优先级：命令行 > config.json > 默认 `app`。
+
+### 审核页内容怎么改
+
+页面在 `web/space/`，无 JS、无外部依赖，只有三个文件要动：
+
+| 文件 | 改什么 |
+| --- | --- |
+| `web/space/index.html` | `<title>` 与 `<h1>` 里的名字、`.lede` 一句话、`.about` 自我介绍 |
+| `web/space/style.css` | 配色与排版（默认暖白 + 黑字，刻意与产品界面的青绿风格区分开） |
+| `web/space/img/*.webp` | 照片，同名覆盖即可（当前 3 张：林荫道、教学楼、屋檐） |
+
+页脚已预留备案号位置（HTML 注释），号码下来后取消注释填上即可。
+
+### 验收
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File tests\review-mode-check.ps1 -Port 8190
+```
+
+该脚本会启动一个 review 模式的实例，逐条断言：根路径重定向到 `/space/`、
+四个应用页面全部 404、HTML 里不含「注册/登录/学生/签到/密码/账号」等字样、
+照片可加载、API 仍可用。
+
+### 通过后怎么切回
+
+设置页选回 `完整应用 · app`（或把 `siteMode` 改成 `app`）并重启服务即可。
+`web/space/` 留着不影响，`app` 模式下它只是一张额外的静态页。
+
+---
+## 5.7 长期运行（审核期常驻）
+
+审核期间网站要一直在线，所以除了 `siteMode=review`，还装了一个**常驻守护**：
+进程挂了会自动拉起，登录 Windows 后自动启动，不需要人工干预。
+
+### 当前实际状态
+
+| 项目 | 值 |
+| --- | --- |
+| 站点 | **在学习的鱼**（`web/space/`） |
+| 监听 | `0.0.0.0:80`（80 端口，备案审核走的就是这个） |
+| 模式 | `review`：只开放 `/space/`，其余页面与接口全部 404 |
+| 自启 | 启动文件夹 VBS（计划任务被本机策略拒绝，非管理员装不了） |
+| 保活 | `scripts/review-site.ps1` 守护循环，进程退出即重启 |
+| 启动日志 | `logs/review-site.log` |
+
+### 文件
+
+| 文件 | 作用 |
+| --- | --- |
+| `scripts/review-site.ps1` | 守护循环：起服务、等退出、退避、再起 |
+| `scripts/install-review-task.ps1` | 安装自启（先试计划任务，无权限则写启动文件夹） |
+| `scripts/review-site-stop.ps1` | 停止守护与服务 |
+
+### 常用命令
+
+```powershell
+# 看是否在跑
+Get-Process attendance_server
+Get-NetTCPConnection -LocalPort 80 -State Listen
+
+# 看守护日志（每次启停都有记录）
+Get-Content logs\review-site.log -Tail 20
+
+# 停掉（审核结束/需要维护时）
+powershell -ExecutionPolicy Bypass -File scripts\review-site-stop.ps1
+
+# 重新装自启
+powershell -ExecutionPolicy Bypass -File scripts\install-review-task.ps1
+
+# 彻底卸载自启
+powershell -ExecutionPolicy Bypass -File scripts\install-review-task.ps1 -Uninstall
+```
+
+### 两个必须知道的限制
+
+1. **重启电脑后需要登录 Windows 才会自动启动**。启动文件夹靠「用户登录」触发；
+   要开机即启动（不登录也跑），必须以管理员身份把触发器换成计划任务：
+   ```powershell
+   # 管理员 PowerShell 里执行
+   $a = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument '-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File "D:\AAA_Datas\Projects\AI-Powered-Location-Html-Template\online-version\scripts\review-site.ps1"'
+   $t = New-ScheduledTaskTrigger -AtStartup
+   Register-ScheduledTask -TaskName 'ZaiXueXiDeYu-ReviewSite' -Action $a -Trigger $t -RunLevel Highest -User 'SYSTEM' -Force
+   ```
+2. **外网访问还需要两步**，这两步在本机做不到：
+   - 把域名（如 `zaixuexidexiaoq.cn`）的 A 记录指向你家的**公网 IP**；
+   - 在路由器上把外网 **80 端口**转发到本机 `192.168.8.54:80`。
+
+   本机防火墙三个配置文件当前都是**关闭**状态，所以 80 端口不会被本机挡；
+   内网已验证 `http://192.168.8.54/` 返回 200。
+
+### 审核通过后怎么切回
+
+```powershell
+# 1. 停掉常驻
+powershell -ExecutionPolicy Bypass -File scripts\review-site-stop.ps1
+# 2. 切回完整应用（端口也建议改回 8080，80 留给正式站点）
+#    改 data/config.json："siteMode": "app", "port": 8080
+# 3. 用桌面控制台启动，或
+.\build\attendance_server.exe --headless --site-mode app
+```
+
+---
+## 5.8 运行档位：本地测试 / 公网审核
+
+控制台顶部有个「模式」下拉，一键切换两种完全不同的运行形态：
+
+| 档位 | 监听 | 站点模式 | 用途 |
+| --- | --- | --- | --- |
+| **本地测试 · 签到网站** | `127.0.0.1:8080` | `app` | 自己测试完整签到应用，只有本机能访问 |
+| **公网审核 · 个人空间** | `0.0.0.0:80` | `review` | 对外只给个人空间，给备案审核用 |
+
+**两档可以同时运行**：端口不同（80 / 8080），互不干扰。
+典型场景就是现在这样——80 上跑着审核站，8080 上自己测签到应用。
+
+档位会自动填好地址、端口、站点模式，避免出现「公网审核却开着登录页」这类错配。
+
+### 日常操作（推荐流程）
+
+1. 双击 **启动.bat** → 只打开控制台，**不会自动启动服务**；
+2. 顶部「模式」选 `本地测试 · 签到网站`；
+3. 点 **▶ 一键启动服务**；
+4. 点 **打开浏览器** → `http://127.0.0.1:8080/login.html`；
+5. 用管理员账号登录即可测试签到、场次、考勤、导出等全部功能。
+
+> 启动.bat 之所以不再自动起服务：`data/config.json` 里的 `autoStartService` 已设为 `false`。
+> 想恢复「打开控制台就自动起服务」，把它改回 `true` 即可。
+
+### 审核站与测试站的关系
+
+- **审核站（80）** 由 `scripts/review-site.ps1` 常驻守护独立托管，**地址 `0.0.0.0`、端口 `80`、模式 `review` 三项全部钉死**，
+  所以控制台怎么改 `config.json` 都影响不到它（不会缩回回环地址、也不会被换成登录页）；
+- **测试站（8080）** 由控制台管理，随时可启停；
+- 两个进程共用同一个 `data/attendance.db`（SQLite WAL 支持多进程并发）。
+
+### 常见情况
+
+| 现象 | 原因 / 处理 |
+| --- | --- |
+| 点启动失败，提示 80 端口被占用 | 审核站已经在跑了，这是常驻守护的进程。测试请切到「本地测试」用 8080 |
+| 8080 打不开 | 服务没启动。控制台点「一键启动服务」，或看 `logs/` |
+| 想停审核站 | `powershell -ExecutionPolicy Bypass -File scripts\stop-review.ps1` |
+
+---
+## 5.9 域名与部署现状（2026-12-02 核查）
+
+> 结论先说：**域名还在解析，而且指向的不是这台 Windows 机器。**
+
+| 检查项 | 结果 |
+| --- | --- |
+| `zaixuexidexiaoq.cn` 的 A 记录 | `124.223.208.123`（腾讯云，Ubuntu + nginx 1.24.0） |
+| 用公共 DNS（223.5.5.5 / 8.8.8.8）复核 | 同样返回该 IP，不是本地缓存 |
+| `www.zaixuexidexiaoq.cn` | 无 A 记录 |
+| 该 IP 的 `/` 与 `/space/` | 都返回 **404**（nginx 默认页） |
+
+由此得出：
+
+- 审核方若按**域名**访问，看到的是那台云服务器的 404，不是本机的个人空间；
+- 本机 80 端口只对局域网可见（`http://192.168.8.54/`），与域名无关；
+- 万一解析确实已关，也要等 TTL（约 10 分钟）过后再复核，别被缓存误导。
+
+### 云服务器部署包
+
+`deploy/space-site/` 是可直接上传的纯静态站点（无需任何运行时）：
+
+```
+deploy/space-site/
+  index.html                        个人空间首页
+  style.css
+  img/*.webp                        3 张照片
+  nginx-zaixuexidexiaoq.cn.conf     nginx 站点配置
+  README.md                         上传三步走
+```
+
+另有打包好的 `deploy/zaixuexidexiaoq-site.zip`（约 258 KB），直接 scp 上去解开即可。
+页面里的资源引用已改为**相对路径**，既能挂在 `/space/` 下，也能直接当站点根目录用。
+
+---
+## 5.10 控制台窗口与命令行（v2.2.1）
+
+### 乱码已修
+
+Windows 控制台默认是 GBK（936），程序输出是 UTF-8，所以以前会看到「鍛 y 埗鑒鋸…」。
+现在程序启动时会把控制台代码页切到 **65001**：
+
+```cpp
+SetConsoleOutputCP(CP_UTF8);
+SetConsoleCP(CP_UTF8);
+```
+
+三种入口都做了（headless / GUI / `--reset-admin-password`），实测附加到进程读到的 `outputCP=65001`。
+
+### 黑框默认隐藏
+
+| 启动方式 | 控制台窗口 |
+| --- | --- |
+| 双击 `启动.bat` | **不显示**（`start.ps1` 用 `-WindowStyle Hidden` 拉起） |
+| 双击 `attendance_server.exe` | **不显示**（程序自己判断控制台是否独占，独占就 `SW_HIDE`） |
+| 从 cmd 里运行 exe | 保留（控制台是共享的，藏了会把你的终端也藏掉） |
+| `启动-无界面.bat` | 保留（服务器模式需要看日志） |
+| `启动-调试.bat` | 保留（排错用） |
+
+程序里区分「独占控制台」和「共享控制台」：
+
+```cpp
+DWORD owners[8] = {0};
+if (GetConsoleProcessList(owners, 8) <= 1)   // 只有自己 → 双击场景
+    ShowWindow(GetConsoleWindow(), SW_HIDE);
+```
+
+想保留窗口看日志：`attendance_server.exe --keep-console`，或双击 `启动-调试.bat`。
+
+## 5.11 空数据状态（重要）
+
+清空场次后首页曾经整页报「服务端返回的数据结构异常」，原因有两个：
+
+1. 前端 `validDataset()` 要求 `sessions.length > 0`，把「还没有场次」误判成数据损坏；
+2. 服务端在没有场次时返回 `latest: {}`，空对象在 JS 里是 truthy，
+   导致「最近一场」卡片去读 `latest.session.date` 而抛异常。
+
+修复：
+
+- 服务端：`latest` 无数据时返回 **`null`**，契约明确；
+- 前端：`validDataset` 只校验 `meta` 为对象、两个数组存在，**允许空数组**；
+- `computeStats` 在 `totalSlots = 0` 时 `avgRate` 给 0（不再出现 `NaN%`）；
+- 「最近一场」卡片在无场次时显示空状态：「还没有任何场次 / 在「场次」页新建一场，或导入 CSV」；
+- 折线图与柱状图在空数据时直接清空画布（`Math.max(...[])` 是 `-Infinity`，会算出 NaN 坐标）。
+
+现在 0 场次时首页正常显示：4 张 KPI 卡都是 0、座位分布显示占位提示、图表区留白。
+
+---
 ## 6. 构建
 
 ```powershell
@@ -226,6 +531,15 @@ online-version/
 - 日志与响应不输出密码、Token 原文；数据库浏览里 `password_hash` 固定显示 `***`。
 
 ---
+
+## 9.5 安全与哈希
+
+- 密码：PBKDF2-HMAC-SHA256、16 字节随机盐、**240000 次迭代**（v2.2 从 120000 提升）；
+  老哈希登录成功后自动按新参数重算（透明升级），无需强制改密；
+- 判重哈希：签到幂等键为 `v1|渠道|场次|学生|分钟` 的 SHA-256，**并带碰撞检测**——
+  同键不同人/不同场时不会误判为重复，而是换键继续写入并写警告日志；
+- 机器凭证：32 字节随机（`ov_` 前缀），库里只存 SHA-256 哈希；
+- 会话：Cookie 为 HttpOnly，XSS 拿不到令牌。
 
 ## 10. 验收
 

@@ -64,9 +64,9 @@ if ($Headless) {
     Write-Host '  · 控制台里点「一键启动服务」开始对外提供访问'
     Write-Host '  · 日志、数据库、学生/场次/考勤/用户管理都在控制台里'
     Write-Host ''
-    # 控制台窗口最小化，只保留图形界面，避免挡住操作。
+    # 控制台窗口直接隐藏，只保留图形界面（要看控制台输出请用 启动-调试.bat）。
     # 注意：Windows PowerShell 5.1 不接受空的 -ArgumentList，无参数时必须省略该参数。
-    $startParams = @{ FilePath = $exe; WindowStyle = 'Minimized' }
+    $startParams = @{ FilePath = $exe; WindowStyle = 'Hidden' }
     $argLine = ($argList -join ' ').Trim()
     if ($argLine) { $startParams['ArgumentList'] = $argLine }
     Start-Process @startParams

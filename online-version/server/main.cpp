@@ -22,9 +22,43 @@
 #include <QTextStream>
 #include <QTimeZone>
 
+#include <QRandomGenerator>
+
+#include <algorithm>
 #include <cstring>
 
+#ifdef Q_OS_WIN
+#include <windows.h>
+#endif
+
 namespace {
+
+/// Windows 控制台的默认代码页是 GBK，而程序输出的是 UTF-8，
+/// 不切代码页就会出现「鍛 y 埗鑒鋸…」这种乱码。
+/// hideIfOwned：GUI 模式下，如果这个控制台是本进程独占的（双击 exe 启动），
+/// 直接把它藏起来——用户只看窗口，不需要看一个黑框。
+/// 从 cmd / 启动.bat 启动时控制台是共享的，不能藏，否则会把用户的终端一起藏掉。
+void prepareConsole()
+{
+#ifdef Q_OS_WIN
+    SetConsoleOutputCP(CP_UTF8);
+    SetConsoleCP(CP_UTF8);
+#endif
+}
+
+/// 隐藏「本进程独占的」控制台窗口（双击 exe 的情况）。
+void hideOwnedConsole()
+{
+#ifdef Q_OS_WIN
+    const HWND handle = GetConsoleWindow();
+    if (!handle)
+        return;
+    DWORD owners[8] = {0};
+    // 从 cmd / bat 启动时控制台还有别的进程，藏着会把用户的终端也藏掉
+    if (GetConsoleProcessList(owners, 8) <= 1)
+        ShowWindow(handle, SW_HIDE);
+#endif
+}
 
 QStringList lanAddresses()
 {
@@ -66,7 +100,9 @@ struct CommandLine {
     QString db;
     QString webRoot;
     QString tab;
+    QString siteMode; ///< app / review，空表示沿用 config.json
     bool headless = false;
+    bool keepConsole = false; ///< GUI 模式也保留控制台窗口（排错用）
 };
 
 /// 控制台标签页名 → 序号（与 MainWindow 中 addTab 的顺序一致）。
@@ -111,12 +147,22 @@ void addCommonOptions(QCommandLineParser &parser)
         QStringLiteral("桌面控制台启动时打开的标签页"
                        "（overview/logs/database/students/sessions/attendance/users/settings 或序号）"),
         QStringLiteral("page"));
+    const QCommandLineOption siteModeOption(
+        QStringLiteral("site-mode"),
+        QStringLiteral("站点模式：app = 完整签到应用；review = 审核期，只对外提供 /space/ 个人空间。"
+                       "缺省读 data/config.json 的 siteMode"),
+        QStringLiteral("mode"));
     parser.addOption(hostOption);
     parser.addOption(portOption);
     parser.addOption(dbOption);
     parser.addOption(webOption);
     parser.addOption(headlessOption);
     parser.addOption(tabOption);
+    const QCommandLineOption keepConsoleOption(
+        QStringLiteral("keep-console"),
+        QStringLiteral("GUI 模式也保留控制台窗口（默认在双击启动时自动隐藏）"));
+    parser.addOption(siteModeOption);
+    parser.addOption(keepConsoleOption);
 }
 
 /// 必须在 parser.process(app) 之后调用，否则读到的是空值。
@@ -127,7 +173,149 @@ void readCommonOptions(const QCommandLineParser &parser, CommandLine *out)
     out->db = parser.value(QStringLiteral("db"));
     out->webRoot = parser.value(QStringLiteral("web-root"));
     out->tab = parser.value(QStringLiteral("tab"));
+    out->siteMode = parser.value(QStringLiteral("site-mode")).trimmed().toLower();
     out->headless = parser.isSet(QStringLiteral("headless"));
+    out->keepConsole = parser.isSet(QStringLiteral("keep-console"));
+}
+
+/// 生成便于口头/手抄的强密码（去掉 0/O/1/l/I 等易混字符）。
+QString generateReadablePassword(int length = 16)
+{
+    static const QString alphabet = QStringLiteral("ABCDEFGHJKLMNPQRSTUVWXYZ"
+                                                   "abcdefghijkmnopqrstuvwxyz"
+                                                   "23456789");
+    static const QString symbols = QStringLiteral("!@#$%^&*-_=+");
+    QRandomGenerator *random = QRandomGenerator::system();
+    QString result;
+    result.reserve(length);
+    for (int i = 0; i < length - 2; ++i)
+        result.append(alphabet.at(random->bounded(alphabet.size())));
+    // 保证至少一个数字、一个符号
+    result.append(QStringLiteral("23456789").at(random->bounded(8)));
+    result.append(symbols.at(random->bounded(symbols.size())));
+    // 打散顺序，避免符号总在末尾
+    for (int i = result.size() - 1; i > 0; --i) {
+        const int j = random->bounded(i + 1);
+        std::swap(result[i], result[j]);
+    }
+    return result;
+}
+
+/// 维护命令：重置管理员密码（忘记密码 / 首次部署）。
+/// 用法：attendance_server.exe --reset-admin-password [--password 新密码] [--db 路径]
+int runResetAdminPassword(int argc, char *argv[])
+{
+    prepareConsole();
+    QCoreApplication app(argc, argv);
+    QCoreApplication::setApplicationName(QStringLiteral("class-checkin-online"));
+
+    QCommandLineParser parser;
+    parser.setApplicationDescription(QStringLiteral("重置管理员密码"));
+    CommandLine cmd;
+    addCommonOptions(parser);
+    // 注意：不要把 -p 用作短名（已被 --port 占用）
+    const QCommandLineOption resetOption(
+        QStringLiteral("reset-admin-password"),
+        QStringLiteral("重置管理员密码并退出"));
+    const QCommandLineOption passwordOption(
+        QStringLiteral("password"),
+        QStringLiteral("直接指定新密码（不指定则随机生成）"), QStringLiteral("value"));
+    const QCommandLineOption userOption({QStringLiteral("u"), QStringLiteral("user")},
+                                        QStringLiteral("要重置的账号（默认 admin）"),
+                                        QStringLiteral("name"), QStringLiteral("admin"));
+    parser.addOption(resetOption);
+    parser.addOption(passwordOption);
+    parser.addOption(userOption);
+    parser.process(app);
+    readCommonOptions(parser, &cmd);
+
+    QTextStream &out = console();
+
+    ov::AppPaths paths = ov::AppPaths::resolve(cmd.webRoot, cmd.db);
+    QString error;
+    if (!paths.ensureDirectories(&error)) {
+        out << "错误：" << error << Qt::endl;
+        return 3;
+    }
+
+    ov::Database database;
+    if (!database.open(paths.dbPath, &error)) {
+        out << "错误：数据库打开失败：" << error << Qt::endl;
+        return 4;
+    }
+    ov::Repository repository(database);
+
+    const QString username = parser.value(userOption);
+    QVector<ov::UserRow> users;
+    if (!repository.listUsers(&users, &error)) {
+        out << "错误：读取用户失败：" << error << Qt::endl;
+        return 5;
+    }
+
+    qint64 targetId = 0;
+    QString targetName;
+    for (const ov::UserRow &user : users) {
+        if (user.username == username) {
+            targetId = user.id;
+            targetName = user.username;
+            break;
+        }
+    }
+    if (targetId == 0) {
+        for (const ov::UserRow &user : users) {
+            if (user.role == QLatin1String("admin")) {
+                targetId = user.id;
+                targetName = user.username;
+                break;
+            }
+        }
+    }
+    if (targetId == 0) {
+        out << "错误：数据库里没有管理员账号，请先启动服务初始化数据库。" << Qt::endl;
+        return 6;
+    }
+
+    QString password = parser.value(passwordOption);
+    const bool generated = password.isEmpty();
+    if (generated)
+        password = generateReadablePassword();
+    if (password.size() < 8) {
+        out << "错误：密码至少 8 位。" << Qt::endl;
+        return 7;
+    }
+
+    if (!repository.setUserPassword(targetId, password, &error)) {
+        out << "错误：重置失败：" << error << Qt::endl;
+        return 8;
+    }
+    repository.appendAudit(targetId, QStringLiteral("system"),
+                           QStringLiteral("auth.reset_password"),
+                           QStringLiteral("通过命令行重置密码"), QStringLiteral("local"), nullptr);
+
+    out << Qt::endl;
+    out << "==============================================================" << Qt::endl;
+    out << "  管理员密码已重置" << Qt::endl;
+    out << "--------------------------------------------------------------" << Qt::endl;
+    out << "  账号   : " << targetName << Qt::endl;
+    out << "  新密码 : " << password << (generated ? QStringLiteral("   （随机生成）") : QString()) << Qt::endl;
+    out << "  数据库 : " << paths.dbPath << Qt::endl;
+    out << "--------------------------------------------------------------" << Qt::endl;
+    out << "  已清除该账号的全部登录凭证，请用新密码重新登录。" << Qt::endl;
+    out << "  建议登录后在「系统设置」里改成你自己记得住的密码。" << Qt::endl;
+    out << "==============================================================" << Qt::endl;
+    out << Qt::flush;
+
+    database.close();
+    return 0;
+}
+
+bool isResetPasswordCommand(int argc, char *argv[])
+{
+    for (int i = 1; i < argc; ++i) {
+        if (std::strcmp(argv[i], "--reset-admin-password") == 0)
+            return true;
+    }
+    return false;
 }
 
 /// 解析路径 + 目录 + 日志 + 运行态，失败时把原因写进 errorMessage。
@@ -161,6 +349,13 @@ bool resolveSettings(const CommandLine &cmd, const ov::AppPaths &paths, ov::AppS
         }
         settings->port = static_cast<quint16>(port);
     }
+    if (!cmd.siteMode.isEmpty()) {
+        if (cmd.siteMode != QLatin1String("app") && cmd.siteMode != QLatin1String("review")) {
+            *errorMessage = QStringLiteral("站点模式无效：%1（只能是 app 或 review）").arg(cmd.siteMode);
+            return false;
+        }
+        settings->siteMode = cmd.siteMode;
+    }
     *errorMessage = settings->validate();
     return errorMessage->isEmpty();
 }
@@ -171,6 +366,7 @@ bool resolveSettings(const CommandLine &cmd, const ov::AppPaths &paths, ov::AppS
 
 int runHeadless(int argc, char *argv[])
 {
+    prepareConsole();
     QCoreApplication app(argc, argv);
     QCoreApplication::setApplicationName(QStringLiteral("class-checkin-online"));
     QCoreApplication::setApplicationVersion(QString::fromLatin1(ov::kAppVersion));
@@ -212,7 +408,9 @@ int runHeadless(int argc, char *argv[])
     ov::Router router;
     ov::installApiRoutes(router, services.context());
 
-    ov::StaticFileServer staticFiles(paths.webRoot, QStringLiteral("login.html"));
+    const ov::SiteMode siteMode =
+        settings.isReviewMode() ? ov::SiteMode::Review : ov::SiteMode::App;
+    ov::StaticFileServer staticFiles(paths.webRoot, QStringLiteral("login.html"), siteMode);
     ov::HttpServer server(&router, &staticFiles);
     server.setMaxBodyBytes(8 * 1024 * 1024);
 
@@ -233,7 +431,14 @@ int runHeadless(int argc, char *argv[])
     for (const QString &address : lanAddresses())
         out << "  局域网   : http://" << address << ":" << server.port()
             << "/  （手机同 WiFi 可用）" << Qt::endl;
-    out << "  后台管理 : http://127.0.0.1:" << server.port() << "/admin.html" << Qt::endl;
+    if (siteMode == ov::SiteMode::Review) {
+        out << "  站点模式 : 审核模式（只开放个人空间）" << Qt::endl;
+        out << "  访问地址 : http://127.0.0.1:" << server.port() << "/space/" << Qt::endl;
+        out << "  说明     : 登录页 / 后台页 / 前端脚本全部返回 404；" << Qt::endl;
+        out << "             API 仍然可用（桌面控制台需要），页面上没有任何入口。" << Qt::endl;
+    } else {
+        out << "  后台管理 : http://127.0.0.1:" << server.port() << "/admin.html" << Qt::endl;
+    }
     out << "  静态目录 : " << paths.webRoot << Qt::endl;
     out << "  数据库   : " << paths.dbPath << Qt::endl;
     out << "  日志目录 : " << paths.logDir << Qt::endl;
@@ -256,6 +461,9 @@ int runHeadless(int argc, char *argv[])
 
 int runGui(int argc, char *argv[])
 {
+    // 先切代码页再创建 QApplication：后面所有输出（含 Qt 的 qInfo）才是正常中文
+    prepareConsole();
+
     QApplication app(argc, argv);
     QApplication::setApplicationName(QStringLiteral("class-checkin-online"));
     QApplication::setApplicationVersion(QString::fromLatin1(ov::kAppVersion));
@@ -267,6 +475,10 @@ int runGui(int argc, char *argv[])
     parser.process(app);
     CommandLine cmd;
     readCommonOptions(parser, &cmd);
+
+    // 解析完才知道要不要留控制台；默认双击启动时把它藏掉
+    if (!cmd.keepConsole)
+        hideOwnedConsole();
 
     ov::AppPaths paths;
     QString error;
@@ -294,6 +506,8 @@ int runGui(int argc, char *argv[])
 
 int main(int argc, char *argv[])
 {
+    if (isResetPasswordCommand(argc, argv))
+        return runResetAdminPassword(argc, argv);
     if (wantsHeadless(argc, argv))
         return runHeadless(argc, argv);
     return runGui(argc, argv);

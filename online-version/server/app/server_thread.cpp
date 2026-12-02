@@ -44,7 +44,14 @@ void ServerThread::run()
     Router router;
     installApiRoutes(router, services.context());
 
-    StaticFileServer staticFiles(m_config.webRoot, QStringLiteral("login.html"));
+    const SiteMode siteMode = m_config.siteMode.compare(QStringLiteral("review"),
+                                                       Qt::CaseInsensitive) == 0
+        ? SiteMode::Review
+        : SiteMode::App;
+    StaticFileServer staticFiles(m_config.webRoot, QStringLiteral("login.html"), siteMode);
+    qInfo().noquote() << QStringLiteral("静态站点模式：%1")
+                             .arg(siteMode == SiteMode::Review ? QStringLiteral("review（仅开放 /space/）")
+                                                               : QStringLiteral("app（完整应用）"));
     HttpServer server(&router, &staticFiles);
     server.setMaxBodyBytes(m_config.maxBodyBytes);
 

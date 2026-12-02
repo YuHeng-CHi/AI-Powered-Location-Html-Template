@@ -14,6 +14,8 @@
 #include "service/report_service.h"
 
 #include <QDateTime>
+#include <QRegularExpression>
+#include <QSet>
 #include <QJsonArray>
 #include <QList>
 
@@ -203,12 +205,138 @@ void registerPublicRoutes(Router &router, ApiContext &ctx)
         auth::AuthUser loggedIn = *user;
         loggedIn.lastLoginAt = now;
 
+        const int maxAge = auth::SessionManager::tokenLifetimeSeconds(remember);
+
         QJsonObject payload;
         payload.insert(QStringLiteral("ok"), true);
         payload.insert(QStringLiteral("token"), token);
         payload.insert(QStringLiteral("expiresAt"), auth::toIsoString(expiresAt));
         payload.insert(QStringLiteral("user"), api::toJson(loggedIn));
-        return HttpResponse::json(200, payload);
+
+        HttpResponse response = HttpResponse::json(200, payload);
+        // 同时下发 HttpOnly Cookie：下次打开页面不用再登录
+        response.addHeader(QStringLiteral("Set-Cookie"), sessionCookie(token, maxAge));
+        return response;
+    });
+
+    // ---------------- 可注册的学生名单（公开，仅未绑定） ----------------
+    // 说明：注册页需要让学生"选择自己"，因此只暴露尚未绑定账号的学生，
+    // 且只返回学号与姓名，不泄露其他字段。
+    router.add(QStringLiteral("GET"), QStringLiteral("/api/auth/students"),
+               [ctx](const HttpRequest &request) -> HttpResponse {
+        QVector<StudentRow> students;
+        QString dbError;
+        if (!ctx.repository->listStudents(QString(), &students, &dbError))
+            return internalError(dbError);
+
+        QVector<UserRow> users;
+        if (!ctx.repository->listUsers(&users, &dbError))
+            return internalError(dbError);
+        QSet<qint64> bound;
+        for (const UserRow &user : users) {
+            if (user.studentId > 0)
+                bound.insert(user.studentId);
+        }
+
+        QJsonArray array;
+        for (const StudentRow &student : students) {
+            if (bound.contains(student.id))
+                continue;
+            QJsonObject item;
+            item.insert(QStringLiteral("studentNo"), student.studentNo);
+            item.insert(QStringLiteral("name"), student.name);
+            array.append(item);
+        }
+
+        QJsonObject payload;
+        payload.insert(QStringLiteral("students"), array);
+        payload.insert(QStringLiteral("total"), array.size());
+        return jsonOk(payload);
+    });
+
+    // ---------------- 注册（学生自助注册 + 绑定学生） ----------------
+    router.add(QStringLiteral("POST"), QStringLiteral("/api/auth/register"),
+               [ctx](const HttpRequest &request) -> HttpResponse {
+        QJsonObject body;
+        HttpResponse parseError;
+        if (!parseJsonObject(request, &body, &parseError))
+            return parseError;
+
+        const QString username = body.value(QStringLiteral("username")).toString().trimmed();
+        const QString password = body.value(QStringLiteral("password")).toString();
+        const QString displayName = body.value(QStringLiteral("displayName")).toString().trimmed();
+        const QString studentNo = body.value(QStringLiteral("studentNo")).toString().trimmed();
+        const QString invite = body.value(QStringLiteral("inviteCode")).toString().trimmed();
+
+        if (username.size() < 3 || username.size() > 32)
+            return badRequest(QStringLiteral("用户名长度需在 3-32 位之间"));
+        if (username.contains(QRegularExpression(QStringLiteral("[^A-Za-z0-9_.-]"))))
+            return badRequest(QStringLiteral("用户名只能包含字母、数字、下划线、点和短横线"));
+        if (password.size() < 8)
+            return badRequest(QStringLiteral("密码至少 8 位"));
+        if (studentNo.isEmpty())
+            return badRequest(QStringLiteral("请选择要绑定的学生"));
+
+        // 可选口令：管理员在设置里配置 class.inviteCode 后，注册需要邀请码
+        const QString inviteCode = ctx.repository->setting(QStringLiteral("class.inviteCode"));
+        if (!inviteCode.isEmpty() && invite != inviteCode)
+            return HttpResponse::error(403, QStringLiteral("invalid_invite_code"),
+                                       QStringLiteral("邀请码不正确，请向老师索取"));
+
+        StudentRow student;
+        QString dbError;
+        if (!ctx.repository->studentByNo(studentNo, &student, &dbError))
+            return badRequest(QStringLiteral("学号不存在：") + studentNo);
+
+        // 一个学生只能绑定一个账号
+        QVector<UserRow> users;
+        if (!ctx.repository->listUsers(&users, &dbError))
+            return internalError(dbError);
+        for (const UserRow &user : users) {
+            if (user.studentId == student.id)
+                return conflictResponse(QStringLiteral("该学生已绑定账号：") + user.username);
+        }
+
+        UserRow created;
+        created.username = username;
+        created.displayName = displayName.isEmpty() ? student.name : displayName;
+        created.role = QStringLiteral("student");
+        created.studentId = student.id;
+
+        qint64 newId = 0;
+        if (!ctx.repository->createUser(created, password, &newId, &dbError))
+            return conflictResponse(dbError);
+        created.id = newId;
+
+        // 注册即登录
+        const auto authenticated = ctx.sessions->authenticate(username, password);
+        if (!authenticated)
+            return internalError(QStringLiteral("注册成功但自动登录失败，请手动登录"));
+
+        const QString clientIp = request.peerAddress.isEmpty() ? QStringLiteral("unknown")
+                                                               : request.peerAddress;
+        QDateTime expiresAt;
+        const QString token = ctx.sessions->createToken(*authenticated, true,
+                                                        request.header(QStringLiteral("user-agent")),
+                                                        clientIp, &expiresAt);
+        if (token.isEmpty())
+            return internalError(QStringLiteral("创建会话失败"));
+
+        ApiCaller newCaller;
+        newCaller.user = authenticated;
+        recordAudit(ctx, request, newCaller, QStringLiteral("auth.register"),
+                    QStringLiteral("注册并绑定学生 %1（%2）").arg(student.name, student.studentNo));
+
+        QJsonObject payload;
+        payload.insert(QStringLiteral("ok"), true);
+        payload.insert(QStringLiteral("token"), token);
+        payload.insert(QStringLiteral("expiresAt"), auth::toIsoString(expiresAt));
+        payload.insert(QStringLiteral("user"), api::toJson(*authenticated));
+
+        HttpResponse response = HttpResponse::json(200, payload);
+        response.addHeader(QStringLiteral("Set-Cookie"),
+                           sessionCookie(token, auth::SessionManager::tokenLifetimeSeconds(true)));
+        return response;
     });
 
     // ---------------- 当前用户 ----------------
@@ -226,10 +354,15 @@ void registerPublicRoutes(Router &router, ApiContext &ctx)
     // ---------------- 注销（幂等） ----------------
     router.add(QStringLiteral("POST"), QStringLiteral("/api/auth/logout"),
                [sessionManager](const HttpRequest &request) -> HttpResponse {
-        const QString token = request.bearerToken();
+        QString token = request.bearerToken();
+        if (token.isEmpty())
+            token = request.cookie(QString::fromLatin1(kSessionCookie));
         if (!token.isEmpty())
             sessionManager->revokeToken(token);
-        return jsonOk();
+
+        HttpResponse response = jsonOk();
+        response.addHeader(QStringLiteral("Set-Cookie"), clearedSessionCookie());
+        return response;
     });
 
     // ---------------- 修改自己的密码 ----------------

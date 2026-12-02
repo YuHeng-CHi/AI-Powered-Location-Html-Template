@@ -6,10 +6,10 @@
   <meta name="theme-color" content="#1667c2" />
   <meta name="description" content="课堂签到小助手 · 登录页：登录后查看签到汇总、出勤趋势与座位接龙。" />
   <title>课堂签到小助手 · 登录</title>
-  <link rel="stylesheet" href="src/css/style.css" />
-  <link rel="stylesheet" href="src/css/building.css" />
-  <link rel="stylesheet" href="src/css/online.css" />
-  <link rel="stylesheet" href="src/css/login.css" />
+  <link rel="stylesheet" href="src/css/style.css?v=2.2.1" />
+  <link rel="stylesheet" href="src/css/building.css?v=2.2.1" />
+  <link rel="stylesheet" href="src/css/online.css?v=2.2.1" />
+  <link rel="stylesheet" href="src/css/login.css?v=2.2.1" />
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect x='2' y='2' width='12' height='12' rx='4' fill='%23f0b429'/%3E%3C/svg%3E" />
 </head>
 <body class="auth-page">
@@ -166,7 +166,58 @@
               <span class="auth-spinner" id="btnLoginSpinner" aria-hidden="true"></span>
               <span class="auth-submit-text" id="btnLoginText">登 录</span>
             </button>
+
+            <p class="auth-switch">
+              还没有账号？
+              <button type="button" class="auth-switch-btn" id="toRegister">注册并绑定学生</button>
+            </p>
           </form>
+
+          <!-- 注册：选择自己的学号完成绑定，注册成功即登录（并写入 HttpOnly Cookie） -->
+          <div id="registerPane" hidden>
+            <form id="registerForm" novalidate>
+              <div class="ov-field">
+                <label for="regStudent">选择你本人</label>
+                <select class="ov-input" id="regStudent" required>
+                  <option value="">加载名单中…</option>
+                </select>
+                <p class="auth-register-hint" id="regRosterHint"></p>
+              </div>
+              <div class="ov-field">
+                <label for="regUsername">用户名</label>
+                <input class="ov-input" id="regUsername" name="username" type="text"
+                       autocomplete="username" maxlength="32" required
+                       placeholder="3-32 位字母/数字/下划线" />
+              </div>
+              <div class="ov-field">
+                <label for="regPassword">密码</label>
+                <input class="ov-input" id="regPassword" name="password" type="password"
+                       autocomplete="new-password" maxlength="128" required
+                       placeholder="至少 8 位" />
+              </div>
+              <div class="ov-field">
+                <label for="regPassword2">确认密码</label>
+                <input class="ov-input" id="regPassword2" type="password"
+                       autocomplete="new-password" maxlength="128" required />
+              </div>
+              <div class="ov-field">
+                <label for="regInvite">邀请码（老师给了才填）</label>
+                <input class="ov-input" id="regInvite" type="text" maxlength="32"
+                       placeholder="可选" />
+              </div>
+
+              <p class="ov-field-err auth-error" id="regError" role="alert" aria-live="polite"></p>
+
+              <button class="auth-submit" id="btnRegister" type="submit">
+                <span class="auth-submit-text" id="btnRegisterText">注册并登录</span>
+              </button>
+
+              <p class="auth-switch">
+                已有账号？
+                <button type="button" class="auth-switch-btn" id="toLogin">返回登录</button>
+              </p>
+            </form>
+          </div>
 
           <!-- 正式发布版：演示账号一键填入入口已隐藏。
                账号由管理员在 /admin.html「后台用户」中创建与分发。
@@ -193,7 +244,7 @@
 
           -->
 
-          <p class="auth-card-foot">正式发布版 v2.0.0 · 数据仅存于校园服务器</p>
+          <p class="auth-card-foot">正式发布版 v2.2.0 · 数据仅存于校园服务器</p>
         </section>
       </div>
     </main>
@@ -204,8 +255,8 @@
     </footer>
   </div>
 
-  <script src="src/js/sky.js"></script>
-  <script src="src/js/api.js"></script>
-  <script src="src/js/login.js"></script>
+  <script src="src/js/sky.js?v=2.2.1"></script>
+  <script src="src/js/api.js?v=2.2.1"></script>
+  <script src="src/js/login.js?v=2.2.1"></script>
 </body>
 </html>

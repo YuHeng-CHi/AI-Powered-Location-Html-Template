@@ -31,6 +31,14 @@ struct AppSettings
     quint16 port = 8080;
     bool autoStartService = true;   ///< 桌面控制台启动后自动拉起 HTTP 服务
     bool openBrowserOnStart = false; ///< 服务就绪后自动打开浏览器
+    /// 站点模式："app" = 完整签到应用；"review" = 审核期只开放个人空间 /space/。
+    QString siteMode = QStringLiteral("app");
+    /// 运行档位："local" = 本地测试（127.0.0.1:8080，完整应用）；
+    ///           "public" = 公网审核（0.0.0.0:80，只开个人空间）。
+    QString profile = QStringLiteral("local");
+
+    /// 是否处于审核模式。
+    bool isReviewMode() const { return siteMode.compare(QStringLiteral("review"), Qt::CaseInsensitive) == 0; }
 
     /// 读取配置；文件不存在或损坏时返回默认值（不报错，只在 errorMessage 里说明）。
     static AppSettings load(const AppPaths &paths, QString *errorMessage = nullptr);

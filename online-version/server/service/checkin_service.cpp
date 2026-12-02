@@ -49,7 +49,8 @@ CheckinService::CheckinService(Repository &repository, IntegrationService &integ
 QString CheckinService::composeIdempotencyKey(const checkin::Request &request, qint64 sessionId,
                                               qint64 studentId, const QDateTime &occurredAt)
 {
-    const QString raw = QStringLiteral("%1|%2|%3|%4")
+    // 带版本前缀：将来换派生规则时，新旧键不会互相干扰（也不会误判为重复）
+    const QString raw = QStringLiteral("v1|%1|%2|%3|%4")
                             .arg(checkin::channelName(request.channel))
                             .arg(sessionId)
                             .arg(studentId)
@@ -240,9 +241,11 @@ bool CheckinService::plausibleTravel(qint64 studentId, const QJsonObject &eviden
     return geo::impliedSpeedKmh(from, to, seconds) <= 200.0;
 }
 
-checkin::Result CheckinService::submit(const checkin::Request &request, const QString &actor,
-                                       const QString &ip)
+checkin::Result CheckinService::submit(const checkin::Request &originalRequest,
+                                       const QString &actor, const QString &ip)
 {
+    // 复制一份：碰撞检测等策略可能需要往 evidence 里补信息
+    checkin::Request request = originalRequest;
     checkin::Result result;
     const QDateTime now = auth::appNow();
     const QDateTime occurredAt = request.occurredAt.isValid() ? request.occurredAt : now;
@@ -275,12 +278,41 @@ checkin::Result CheckinService::submit(const checkin::Request &request, const QS
 
     CheckinEventRow existing;
     if (m_repository.checkinEventByIdempotencyKey(key, &existing, &error)) {
-        result.outcome = checkin::Outcome::Duplicate;
-        result.reason = existing.reason;
-        result.message = QStringLiteral("这条签到已经处理过了");
-        result.event = existing;
-        result.session = session;
-        return result;
+        // ---- 碰撞检测 ----
+        // 幂等键是 SHA-256（全长 256 位），正常撞概率可忽略；
+        // 但一旦出现"同键不同人/不同场"，说明键派生逻辑或客户端伪造出了问题。
+        // 这种情况绝不能当成"重复签到"吞掉，必须换一个键继续写入并留痕。
+        const bool sameTarget =
+            existing.sessionId == session.id && existing.studentId == student.id;
+        if (sameTarget) {
+            result.outcome = checkin::Outcome::Duplicate;
+            result.reason = existing.reason;
+            result.message = QStringLiteral("这条签到已经处理过了");
+            result.event = existing;
+            result.session = session;
+            return result;
+        }
+
+        const QString collisionKey = key + QStringLiteral("-c%1").arg(now.toMSecsSinceEpoch());
+        qWarning().noquote()
+            << QStringLiteral("checkin: 检测到幂等键碰撞（key=%1 现有=会话%2/学生%3 新=会话%4/学生%5），"
+                              "已改用 %6 继续处理")
+                   .arg(key.left(12))
+                   .arg(existing.sessionId)
+                   .arg(existing.studentId)
+                   .arg(session.id)
+                   .arg(student.id)
+                   .arg(collisionKey);
+        key = collisionKey;
+
+        QJsonObject collisionEvidence;
+        collisionEvidence.insert(QStringLiteral("collision"), true);
+        collisionEvidence.insert(QStringLiteral("collidedKey"), key.left(64));
+        collisionEvidence.insert(QStringLiteral("conflictSessionId"),
+                                 QJsonValue(existing.sessionId));
+        collisionEvidence.insert(QStringLiteral("conflictStudentId"),
+                                 QJsonValue(existing.studentId));
+        request.evidence.insert(QStringLiteral("collision"), collisionEvidence);
     }
 
     // 事件骨架：无论接受与否都要落库（审计与申诉依据）

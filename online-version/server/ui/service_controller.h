@@ -49,6 +49,10 @@ public:
     quint16 servicePort() const { return m_port; }
     QString serviceHost() const { return m_host; }
 
+    /// 站点模式："app"（完整应用）或 "review"（审核模式，只开放 /space/）。
+    void setSiteMode(const QString &mode) { m_siteMode = mode.trimmed().toLower(); }
+    QString siteMode() const { return m_siteMode; }
+
     /// 备份当前数据库到 data/backups/。
     bool backupDatabase(QString *savedPath, QString *errorMessage);
 
@@ -62,6 +66,7 @@ private:
     std::unique_ptr<Repository> m_repository;
     app::ServerThread *m_thread = nullptr;
     QString m_host;
+    QString m_siteMode = QStringLiteral("app");
     quint16 m_port = 0;
 };
 

@@ -36,8 +36,8 @@ std::optional<AuthUser> SessionManager::authenticate(const QString &username,
 {
     QSqlQuery query(m_database.connection());
     query.prepare(QStringLiteral(
-        "SELECT id, username, display_name, role, last_login_at, password_hash, salt, iterations "
-        "FROM users WHERE username = ?"));
+        "SELECT id, username, display_name, role, last_login_at, password_hash, salt, iterations, "
+        "student_id FROM users WHERE username = ?"));
     query.addBindValue(username);
     if (!query.exec()) {
         qWarning() << "auth: 查询用户失败：" << query.lastError().text();
@@ -47,11 +47,29 @@ std::optional<AuthUser> SessionManager::authenticate(const QString &username,
         return std::nullopt;
 
     AuthUser user = userFromQuery(query);
+    user.studentId = query.value(8).toLongLong();
     const QString passwordHash = query.value(5).toString();
     const QString saltHex = query.value(6).toString();
     const int iterations = query.value(7).toInt();
     if (!verifyPassword(password, saltHex, passwordHash, iterations))
         return std::nullopt;
+
+    // 透明升级：老哈希参数偏低时，趁这次明文在手立即重算
+    if (auth::needsRehash(iterations)) {
+        QSqlQuery upgrade(m_database.connection());
+        upgrade.prepare(QStringLiteral(
+            "UPDATE users SET password_hash = ?, salt = ?, iterations = ? WHERE id = ?"));
+        const PasswordDigest digest = hashPassword(password);
+        upgrade.addBindValue(digest.hashHex);
+        upgrade.addBindValue(digest.saltHex);
+        upgrade.addBindValue(digest.iterations);
+        upgrade.addBindValue(user.id);
+        if (upgrade.exec()) {
+            qInfo().noquote() << "auth: 已升级密码哈希参数 →" << digest.iterations;
+        } else {
+            qWarning() << "auth: 升级密码哈希失败：" << upgrade.lastError().text();
+        }
+    }
     return user;
 }
 
@@ -62,8 +80,8 @@ std::optional<AuthUser> SessionManager::userForToken(const QString &token) const
 
     QSqlQuery query(m_database.connection());
     query.prepare(QStringLiteral(
-        "SELECT u.id, u.username, u.display_name, u.role, u.last_login_at, t.expires_at "
-        "FROM auth_tokens t JOIN users u ON u.id = t.user_id WHERE t.token = ?"));
+        "SELECT u.id, u.username, u.display_name, u.role, u.last_login_at, t.expires_at, "
+        "u.student_id FROM auth_tokens t JOIN users u ON u.id = t.user_id WHERE t.token = ?"));
     query.addBindValue(token);
     if (!query.exec()) {
         qWarning() << "auth: 查询 token 失败：" << query.lastError().text();
@@ -75,7 +93,10 @@ std::optional<AuthUser> SessionManager::userForToken(const QString &token) const
     const QDateTime expiresAt = QDateTime::fromString(query.value(5).toString(), Qt::ISODate);
     if (!expiresAt.isValid() || expiresAt <= appNow())
         return std::nullopt;
-    return userFromQuery(query);
+
+    AuthUser user = userFromQuery(query);
+    user.studentId = query.value(6).toLongLong();
+    return user;
 }
 
 QString SessionManager::createToken(const AuthUser &user, bool remember, const QString &userAgent,

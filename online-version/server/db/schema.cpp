@@ -42,6 +42,96 @@ bool ensureColumn(QSqlDatabase database, const QString &table, const QString &co
 
 namespace ov {
 
+namespace {
+
+/// v2.2 迁移：角色收敛为 admin / student，并新增 student_id 绑定列。
+/// SQLite 改不了 CHECK 约束，只能重建表；重建期间关闭外键，避免 auth_tokens 被级联清空。
+bool migrateUsersTable(QSqlDatabase database, QString *errorMessage)
+{
+    QSqlQuery ddl(database);
+    if (!ddl.exec(QStringLiteral("SELECT sql FROM sqlite_master WHERE type='table' AND name='users'"))
+        || !ddl.next()) {
+        return true; // 表还没建，等建表语句创建
+    }
+    const QString current = ddl.value(0).toString();
+    // 关键：把这条语句收尾，否则它持有的 sqlite_master 读锁会让后面的
+    // CREATE/DROP TABLE 报 "database table is locked"
+    ddl.finish();
+    const bool needsRoleMigration = current.contains(QLatin1String("'teacher'"));
+
+    if (!needsRoleMigration) {
+        return ensureColumn(database, QStringLiteral("users"), QStringLiteral("student_id"),
+                            QStringLiteral("INTEGER REFERENCES students(id) ON DELETE SET NULL"),
+                            errorMessage);
+    }
+
+    qInfo().noquote() << "db: 迁移 users 表（角色收敛为 admin/student，新增 student_id）";
+    {
+        QSqlQuery pragma(database);
+        pragma.exec(QStringLiteral("PRAGMA foreign_keys = OFF"));
+        pragma.finish();
+    }
+    if (!database.transaction()) {
+        if (errorMessage)
+            *errorMessage = QStringLiteral("无法开启 users 迁移事务");
+        return false;
+    }
+
+    const QStringList statements = {
+        QStringLiteral(R"sql(
+CREATE TABLE users_v22 (
+    id            INTEGER PRIMARY KEY AUTOINCREMENT,
+    username      TEXT    NOT NULL UNIQUE,
+    password_hash TEXT    NOT NULL,
+    salt          TEXT    NOT NULL,
+    iterations    INTEGER NOT NULL DEFAULT 120000,
+    display_name  TEXT    NOT NULL DEFAULT '',
+    role          TEXT    NOT NULL DEFAULT 'student' CHECK (role IN ('admin', 'student')),
+    student_id    INTEGER REFERENCES students(id) ON DELETE SET NULL,
+    created_at    TEXT    NOT NULL,
+    last_login_at TEXT
+))sql"),
+        QStringLiteral("INSERT INTO users_v22 (id, username, password_hash, salt, iterations, "
+                       "display_name, role, student_id, created_at, last_login_at) "
+                       "SELECT id, username, password_hash, salt, iterations, display_name, "
+                       "CASE WHEN role = 'teacher' THEN 'student' ELSE role END, "
+                       "NULL, created_at, last_login_at FROM users"),
+        QStringLiteral("DROP TABLE users"),
+        QStringLiteral("ALTER TABLE users_v22 RENAME TO users"),
+    };
+
+    for (const QString &sql : statements) {
+        QSqlQuery query(database);
+        if (!query.exec(sql)) {
+            database.rollback();
+            QSqlQuery restore(database);
+            restore.exec(QStringLiteral("PRAGMA foreign_keys = ON"));
+            if (errorMessage)
+                *errorMessage = QStringLiteral("users 表迁移失败：") + query.lastError().text();
+            return false;
+        }
+    }
+    if (!database.commit()) {
+        database.rollback();
+        if (errorMessage)
+            *errorMessage = QStringLiteral("users 表迁移提交失败");
+        return false;
+    }
+    {
+        QSqlQuery restore(database);
+        restore.exec(QStringLiteral("PRAGMA foreign_keys = ON"));
+        restore.finish();
+    }
+
+    // 一个学生最多绑定一个账号
+    QSqlQuery index(database);
+    index.exec(QStringLiteral("CREATE UNIQUE INDEX IF NOT EXISTS idx_users_student "
+                              "ON users(student_id) WHERE student_id IS NOT NULL"));
+    qInfo().noquote() << "db: users 表迁移完成";
+    return true;
+}
+
+} // namespace
 bool Database::createSchema(QString *errorMessage)
 {
     QSqlDatabase database = connection();
@@ -54,8 +144,9 @@ CREATE TABLE IF NOT EXISTS users (
     salt          TEXT    NOT NULL,
     iterations    INTEGER NOT NULL DEFAULT 120000,
     display_name  TEXT    NOT NULL DEFAULT '',
-    role          TEXT    NOT NULL DEFAULT 'teacher'
-                          CHECK (role IN ('admin', 'teacher', 'student')),
+    role          TEXT    NOT NULL DEFAULT 'student'
+                          CHECK (role IN ('admin', 'student')),
+    student_id    INTEGER REFERENCES students(id) ON DELETE SET NULL,
     created_at    TEXT    NOT NULL,
     last_login_at TEXT
 ))sql"),
@@ -213,6 +304,9 @@ CREATE TABLE IF NOT EXISTS integration_outbox (
             return false;
         }
     }
+
+    if (!migrateUsersTable(database, errorMessage))
+        return false;
 
     // ---- 增量补列：老库升级走这里，不写历史迁移脚本 ----
     // 签到时间窗与教室在 v2.1 引入，旧库需要用 ALTER 补齐。

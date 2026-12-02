@@ -1,0 +1,134 @@
+﻿/* 个人空间 —— 极简、无 JS、无外部依赖。 */
+
+:root {
+  --bg: #faf8f5;
+  --ink: #2b2a28;
+  --ink-2: #6b6862;
+  --line: #e6e1d9;
+  --radius: 14px;
+}
+
+* { box-sizing: border-box; }
+
+html { -webkit-text-size-adjust: 100%; }
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--ink);
+  font-family: "PingFang SC", "Microsoft YaHei", "Hiragino Sans GB", system-ui, sans-serif;
+  font-size: 16px;
+  line-height: 1.75;
+  -webkit-font-smoothing: antialiased;
+}
+
+.page {
+  max-width: 1040px;
+  margin: 0 auto;
+  padding: 72px 24px 56px;
+}
+
+/* ---------- 页头 ---------- */
+.site-head { margin-bottom: 44px; }
+
+.kicker {
+  margin: 0 0 14px;
+  font-size: 12px;
+  letter-spacing: .32em;
+  text-transform: uppercase;
+  color: var(--ink-2);
+}
+
+h1 {
+  margin: 0;
+  font-size: 44px;
+  line-height: 1.15;
+  letter-spacing: .02em;
+  font-weight: 600;
+}
+
+.lede {
+  margin: 12px 0 0;
+  font-size: 17px;
+  color: var(--ink-2);
+}
+
+/* ---------- 图片 ---------- */
+figure { margin: 0; }
+
+img {
+  display: block;
+  width: 100%;
+  height: auto;
+  border-radius: var(--radius);
+  background: #eee9e1;
+}
+
+figcaption {
+  margin-top: 10px;
+  font-size: 13.5px;
+  color: var(--ink-2);
+}
+
+.hero { margin-bottom: 40px; }
+
+.hero img {
+  aspect-ratio: 16 / 9;
+  object-fit: cover;
+}
+
+/* ---------- 两栏 ---------- */
+.grid {
+  display: grid;
+  grid-template-columns: minmax(0, 5fr) minmax(0, 6fr);
+  gap: 40px;
+  align-items: start;
+}
+
+.side {
+  display: grid;
+  gap: 40px;
+}
+
+.shot img { aspect-ratio: 4 / 5; object-fit: cover; }
+.side .shot img { aspect-ratio: 2 / 1; background: transparent; object-fit: contain; }
+
+/* ---------- 关于 ---------- */
+.about {
+  border-top: 1px solid var(--line);
+  padding-top: 26px;
+}
+
+.about h2 {
+  margin: 0 0 10px;
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: .18em;
+  color: var(--ink-2);
+}
+
+.about p { margin: 0 0 12px; }
+.about p:last-child { margin-bottom: 0; }
+
+/* ---------- 页脚 ---------- */
+.site-foot {
+  margin-top: 64px;
+  padding-top: 22px;
+  border-top: 1px solid var(--line);
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 20px;
+  font-size: 13px;
+  color: var(--ink-2);
+}
+
+/* ---------- 窄屏 ---------- */
+@media (max-width: 760px) {
+  .page { padding: 44px 18px 40px; }
+  h1 { font-size: 32px; }
+  .lede { font-size: 16px; }
+  .grid { grid-template-columns: 1fr; gap: 32px; }
+  .side { gap: 32px; }
+  .shot img { aspect-ratio: auto; }
+  .hero { margin-bottom: 32px; }
+}

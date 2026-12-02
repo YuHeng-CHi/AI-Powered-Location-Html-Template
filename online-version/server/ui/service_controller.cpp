@@ -76,6 +76,7 @@ bool ServiceController::startService(const QString &host, quint16 port, QString 
     config.webRoot = m_paths.webRoot;
     config.host = host;
     config.port = port;
+    config.siteMode = m_siteMode;
 
     auto *thread = new app::ServerThread(config, this);
 

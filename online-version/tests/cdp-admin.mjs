@@ -130,21 +130,30 @@ async function main() {
   const errors = [];
   let stage = 'init';
 
+  // 只关心页面自身的问题：扩展（chrome-extension://）报错与本项目无关
+  function isExtensionNoise(text) {
+    return String(text).indexOf('chrome-extension://') >= 0
+      || String(text).indexOf('moz-extension://') >= 0
+      || String(text).indexOf('extension') === 0;
+  }
+
   client.on('Runtime.exceptionThrown', (params) => {
     const d = params.exceptionDetails || {};
     const text = (d.exception && (d.exception.description || d.exception.value)) || d.text || '未知异常';
-    errors.push({ stage, kind: 'js-exception', text: String(text).split('\n')[0] });
+    if (!isExtensionNoise(text))
+      errors.push({ stage, kind: 'js-exception', text: String(text).split('\n')[0] });
   });
   client.on('Runtime.consoleAPICalled', (params) => {
     if (params.type !== 'error' && params.type !== 'assert') return;
     const parts = (params.args || []).map((a) => a.value !== undefined ? String(a.value) : (a.description || a.type || ''));
-    errors.push({ stage, kind: 'console-error', text: parts.join(' ') });
+    if (!isExtensionNoise(parts.join(' ')))
+      errors.push({ stage, kind: 'console-error', text: parts.join(' ') });
   });
   client.on('Log.entryAdded', (params) => {
     const entry = params.entry || {};
     if (entry.level !== 'error') return;
     const text = entry.text || (entry.url ? '加载失败: ' + entry.url : '');
-    if (text) errors.push({ stage, kind: 'log-error', text });
+    if (text && !isExtensionNoise(text)) errors.push({ stage, kind: 'log-error', text });
   });
 
   async function evaluate(expression) {

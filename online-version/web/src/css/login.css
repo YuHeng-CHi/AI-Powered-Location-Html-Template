@@ -679,3 +679,32 @@ body.night .auth-footer-dim { color: rgba(253, 246, 233, 0.66); }
   .auth-demo-item,
   .auth-pw-toggle { transition: none; }
 }
+
+
+/* ---------- 登录 / 注册切换（v2.2） ---------- */
+.auth-switch {
+  margin: 14px 0 0;
+  font-size: 12.5px;
+  color: var(--ink-2);
+  text-align: center;
+}
+.auth-switch-btn {
+  appearance: none;
+  border: 0;
+  background: none;
+  padding: 0 2px;
+  font: inherit;
+  font-weight: 700;
+  color: var(--leaf-deep);
+  cursor: pointer;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.auth-switch-btn:hover { color: var(--sky); }
+.auth-register-hint {
+  margin: 6px 0 0;
+  font-size: 11.5px;
+  color: var(--ink-2);
+}
+#regStudent { font-size: 16px; }
+body.night .auth-switch { color: rgba(242, 239, 233, 0.6); }

@@ -353,3 +353,131 @@
     boot();
   }
 })();
+
+/* ============================================================
+   注册与绑定学生（v2.2）
+   - 独立于登录脚本，避免改动原有登录逻辑
+   - 注册成功即登录：服务端会同时下发 HttpOnly Cookie，下次打开免登录
+   ============================================================ */
+(function () {
+  const loginForm = document.getElementById("loginForm");
+  const pane = document.getElementById("registerPane");
+  if (!loginForm || !pane) return;
+
+  const $ = (id) => document.getElementById(id);
+  const api = () => (window.OV && window.OV.api) || null;
+  let rosterLoaded = false;
+  let submitting = false;
+
+  function setError(message) {
+    const box = $("regError");
+    if (!box) return;
+    box.textContent = message || "";
+    box.classList.toggle("show", !!message);
+  }
+
+  let titleSnapshot = null;
+
+  function syncCardHeading(registerMode) {
+    const title = document.getElementById("loginTitle");
+    const sub = document.querySelector(".auth-card-sub");
+    if (title && sub && !titleSnapshot) {
+      titleSnapshot = { title: title.textContent, sub: sub.textContent };
+    }
+    if (!titleSnapshot) return;
+    title.textContent = registerMode ? "注册并绑定学生" : titleSnapshot.title;
+    sub.textContent = registerMode ? "选择你本人，注册后自动登录" : titleSnapshot.sub;
+  }
+
+  function showRegister(show) {
+    loginForm.hidden = show;
+    pane.hidden = !show;
+    syncCardHeading(show);
+    setError("");
+    if (show) {
+      loadRoster();
+      const first = $("regStudent");
+      if (first) first.focus({ preventScroll: true });
+    }
+  }
+
+  async function loadRoster() {
+    if (rosterLoaded) return;
+    const select = $("regStudent");
+    const hint = $("regRosterHint");
+    const client = api();
+    if (!client || !select) return;
+    try {
+      const data = await client.availableStudents();
+      const list = (data && data.students) || [];
+      select.innerHTML = "";
+      if (!list.length) {
+        select.innerHTML = "<option value=\"\">暂无可绑定的学生</option>";
+        if (hint) hint.textContent = "名单里已经没有被注册的学生了，请联系老师核对名单。";
+      } else {
+        select.innerHTML = "<option value=\"\">请选择你本人…</option>";
+        list.forEach((student) => {
+          const option = document.createElement("option");
+          option.value = student.studentNo;
+          option.textContent = student.studentNo + " · " + student.name;
+          select.appendChild(option);
+        });
+        if (hint) hint.textContent = "只显示还没有绑定账号的同学，共 " + list.length + " 人。";
+      }
+      rosterLoaded = true;
+    } catch (err) {
+      if (select) select.innerHTML = "<option value=\"\">名单加载失败</option>";
+      if (hint) hint.textContent = (err && err.message) || "无法连接服务器";
+    }
+  }
+
+  async function submitRegister(event) {
+    event.preventDefault();
+    if (submitting) return;
+    const client = api();
+    if (!client) { setError("API 客户端未加载"); return; }
+
+    const studentNo = ($("regStudent") || {}).value || "";
+    const username = (($("regUsername") || {}).value || "").trim();
+    const password = ($("regPassword") || {}).value || "";
+    const confirm = ($("regPassword2") || {}).value || "";
+    const inviteCode = (($("regInvite") || {}).value || "").trim();
+
+    if (!studentNo) { setError("请先选择你本人"); return; }
+    if (username.length < 3) { setError("用户名至少 3 位"); return; }
+    if (password.length < 8) { setError("密码至少 8 位"); return; }
+    if (password !== confirm) { setError("两次输入的密码不一致"); return; }
+
+    const button = $("btnRegister");
+    const label = $("btnRegisterText");
+    submitting = true;
+    if (button) button.disabled = true;
+    if (label) label.textContent = "注册中…";
+    setError("");
+
+    try {
+      await client.register({ username, password, studentNo, inviteCode });
+      window.location.replace("index.html");
+    } catch (err) {
+      setError((err && err.message) || "注册失败，请稍后重试");
+      submitting = false;
+      if (button) button.disabled = false;
+      if (label) label.textContent = "注册并登录";
+    }
+  }
+
+  function bind() {
+    const toRegister = $("toRegister");
+    const toLogin = $("toLogin");
+    const form = $("registerForm");
+    if (toRegister) toRegister.addEventListener("click", () => showRegister(true));
+    if (toLogin) toLogin.addEventListener("click", () => showRegister(false));
+    if (form) form.addEventListener("submit", submitRegister);
+  }
+
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", bind);
+  } else {
+    bind();
+  }
+})();

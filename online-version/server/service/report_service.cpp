@@ -122,6 +122,8 @@ bool ReportService::build(QJsonObject *out, QString *error) const
     for (const ReportStudentRow &row : students)
         studentArray.append(studentJson(row));
 
+    // 没有场次时必须给 null：空对象 {} 在前端是 truthy，
+    // 会让"最近一场"卡去读 latest.session.date 而崩掉整页。
     QJsonObject latest;
     if (hasLatest) {
         latest.insert(QStringLiteral("session"), sessionJson(latestSession));
@@ -143,7 +145,8 @@ bool ReportService::build(QJsonObject *out, QString *error) const
     out->insert(QStringLiteral("meta"), meta);
     out->insert(QStringLiteral("sessions"), sessionArray);
     out->insert(QStringLiteral("students"), studentArray);
-    out->insert(QStringLiteral("latest"), latest);
+    out->insert(QStringLiteral("latest"),
+                hasLatest ? QJsonValue(latest) : QJsonValue(QJsonValue::Null));
     return true;
 }
 

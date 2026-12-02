@@ -28,6 +28,8 @@ public:
         QString host;
         quint16 port = 8080;
         qint64 maxBodyBytes = 8 * 1024 * 1024;
+        /// "app" 或 "review"（审核模式只开放 /space/）
+        QString siteMode = QStringLiteral("app");
     };
 
     explicit ServerThread(const Config &config, QObject *parent = nullptr);

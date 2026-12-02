@@ -32,7 +32,7 @@ bool Repository::listUsers(QVector<UserRow> *out, QString *error) const
 {
     QSqlQuery query(connection());
     if (!query.exec(QStringLiteral(
-            "SELECT id, username, display_name, role, created_at, last_login_at "
+            "SELECT id, username, display_name, role, student_id, created_at, last_login_at "
             "FROM users ORDER BY id ASC"))) {
         setError(error, QStringLiteral("查询用户失败："), query);
         return false;
@@ -44,8 +44,9 @@ bool Repository::listUsers(QVector<UserRow> *out, QString *error) const
         row.username = query.value(1).toString();
         row.displayName = query.value(2).toString();
         row.role = query.value(3).toString();
-        row.createdAt = query.value(4).toString();
-        row.lastLoginAt = query.value(5).toString();
+        row.studentId = query.value(4).toLongLong();
+        row.createdAt = query.value(5).toString();
+        row.lastLoginAt = query.value(6).toString();
         rows.append(row);
     }
     if (out)
@@ -57,7 +58,7 @@ bool Repository::userById(qint64 id, UserRow *out, QString *error) const
 {
     QSqlQuery query(connection());
     query.prepare(QStringLiteral(
-        "SELECT id, username, display_name, role, created_at, last_login_at "
+        "SELECT id, username, display_name, role, student_id, created_at, last_login_at "
         "FROM users WHERE id = ?"));
     query.addBindValue(id);
     if (!query.exec()) {
@@ -71,8 +72,9 @@ bool Repository::userById(qint64 id, UserRow *out, QString *error) const
         out->username = query.value(1).toString();
         out->displayName = query.value(2).toString();
         out->role = query.value(3).toString();
-        out->createdAt = query.value(4).toString();
-        out->lastLoginAt = query.value(5).toString();
+        out->studentId = query.value(4).toLongLong();
+        out->createdAt = query.value(5).toString();
+        out->lastLoginAt = query.value(6).toString();
     }
     return true;
 }
@@ -89,7 +91,7 @@ bool Repository::createUser(const UserRow &row, const QString &password, qint64 
         return false;
     }
     if (!validRoles().contains(row.role)) {
-        setError(error, QStringLiteral("角色只能是 admin / teacher / student"));
+        setError(error, QStringLiteral("角色只能是 admin / student"));
         return false;
     }
 
@@ -97,7 +99,7 @@ bool Repository::createUser(const UserRow &row, const QString &password, qint64 
     QSqlQuery query(connection());
     query.prepare(QStringLiteral(
         "INSERT INTO users (username, password_hash, salt, iterations, display_name, role, "
-        "created_at) VALUES (?, ?, ?, ?, ?, ?, ?)"));
+        "student_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)"));
     query.addBindValue(row.username.trimmed());
     query.addBindValue(digest.hashHex);
     query.addBindValue(digest.saltHex);
@@ -105,6 +107,7 @@ bool Repository::createUser(const UserRow &row, const QString &password, qint64 
     query.addBindValue(row.displayName.trimmed().isEmpty() ? row.username.trimmed()
                                                            : row.displayName.trimmed());
     query.addBindValue(row.role);
+    query.addBindValue(row.studentId > 0 ? QVariant(row.studentId) : QVariant());
     query.addBindValue(auth::currentIsoString());
     if (!query.exec()) {
         setError(error, QStringLiteral("新增用户失败（用户名可能重复）："), query);
@@ -122,14 +125,15 @@ bool Repository::updateUser(const UserRow &row, QString *error)
         return false;
     }
     if (!validRoles().contains(row.role)) {
-        setError(error, QStringLiteral("角色只能是 admin / teacher / student"));
+        setError(error, QStringLiteral("角色只能是 admin / student"));
         return false;
     }
     QSqlQuery query(connection());
     query.prepare(QStringLiteral(
-        "UPDATE users SET display_name = ?, role = ? WHERE id = ?"));
+        "UPDATE users SET display_name = ?, role = ?, student_id = ? WHERE id = ?"));
     query.addBindValue(row.displayName.trimmed());
     query.addBindValue(row.role);
+    query.addBindValue(row.studentId > 0 ? QVariant(row.studentId) : QVariant());
     query.addBindValue(row.id);
     if (!query.exec()) {
         setError(error, QStringLiteral("更新用户失败："), query);

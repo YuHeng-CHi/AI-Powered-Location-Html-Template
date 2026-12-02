@@ -167,3 +167,8 @@ Thumbs.db
 __pycache__/
 *.py[cod]
 
+# ---- 本项目运行期数据（数据库含学生姓名，绝不入库）----
+online-version/data/*
+!online-version/data/.gitkeep
+# 部署包里的 zip 是构建产物
+online-version/deploy/*.zip

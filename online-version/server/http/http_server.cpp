@@ -512,6 +512,18 @@ private:
         m_readTimer.stop();
         ov::HttpResponse response;
 
+        // 0) 审核模式：API 一律关闭（只留 /api/health 供探活）。
+        //    为什么必须关：/api/auth/register 本身就是注册接口，页面藏得住，
+        //    接口藏不住。桌面控制台直接读数据库，不依赖 HTTP API，因此关掉无副作用。
+        if (m_staticFiles && m_staticFiles->mode() == ov::SiteMode::Review
+            && (m_request.path == QLatin1String("/api")
+                || m_request.path.startsWith(QLatin1String("/api/")))
+            && m_request.path != QLatin1String("/api/health")) {
+            sendResponse(ov::HttpResponse::error(404, QStringLiteral("not_found"),
+                                                 utf8Text(u8"接口不存在")));
+            return;
+        }
+
         // 1) 路由优先（Router 内部已处理 HEAD → GET 的匹配）。
         if (m_router && m_router->dispatch(m_request, &response)) {
             sendResponse(response);

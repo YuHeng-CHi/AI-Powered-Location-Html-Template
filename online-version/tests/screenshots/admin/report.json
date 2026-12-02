@@ -1,7 +1,7 @@
 {
   "ok": true,
-  "base": "http://127.0.0.1:8142",
-  "startedAt": "2026-12-01T02:59:11.420Z",
+  "base": "http://127.0.0.1:8190",
+  "startedAt": "2026-12-02T02:54:48.870Z",
   "checks": {
     "overview": {
       "title": "总览 · 后台管理",
@@ -55,10 +55,10 @@
     },
     "sessions": {
       "title": "考勤场次 · 后台管理",
-      "overflowX": -15,
-      "scrollWidth": 1425,
+      "overflowX": 0,
+      "scrollWidth": 1440,
       "innerWidth": 1440,
-      "pageHeight": 1053,
+      "pageHeight": 900,
       "visibleViews": [
         "view-sessions"
       ],
@@ -67,7 +67,7 @@
       "toastText": "",
       "rows": {
         "students": 28,
-        "sessions": 20,
+        "sessions": 1,
         "users": 0,
         "audit": 0,
         "db": 0,
@@ -92,11 +92,11 @@
       "toastText": "",
       "rows": {
         "students": 28,
-        "sessions": 20,
+        "sessions": 1,
         "users": 0,
         "audit": 0,
         "db": 0,
-        "att": 28,
+        "att": 0,
         "logs": 0
       },
       "stats": 5,
@@ -117,11 +117,11 @@
       "toastText": "",
       "rows": {
         "students": 28,
-        "sessions": 20,
-        "users": 2,
+        "sessions": 1,
+        "users": 1,
         "audit": 0,
         "db": 0,
-        "att": 28,
+        "att": 0,
         "logs": 0
       },
       "stats": 5,
@@ -142,11 +142,11 @@
       "toastText": "",
       "rows": {
         "students": 28,
-        "sessions": 20,
-        "users": 2,
+        "sessions": 1,
+        "users": 1,
         "audit": 0,
         "db": 0,
-        "att": 28,
+        "att": 0,
         "logs": 0
       },
       "stats": 5,
@@ -167,11 +167,11 @@
       "toastText": "",
       "rows": {
         "students": 28,
-        "sessions": 20,
-        "users": 2,
+        "sessions": 1,
+        "users": 1,
         "audit": 0,
         "db": 1,
-        "att": 28,
+        "att": 0,
         "logs": 0
       },
       "stats": 5,
@@ -192,12 +192,12 @@
       "toastText": "",
       "rows": {
         "students": 28,
-        "sessions": 20,
-        "users": 2,
+        "sessions": 1,
+        "users": 1,
         "audit": 0,
         "db": 1,
-        "att": 28,
-        "logs": 26
+        "att": 0,
+        "logs": 36
       },
       "stats": 5,
       "navCount": 10,
@@ -205,10 +205,10 @@
     },
     "audit": {
       "title": "操作审计 · 后台管理",
-      "overflowX": 0,
-      "scrollWidth": 1440,
+      "overflowX": -15,
+      "scrollWidth": 1425,
       "innerWidth": 1440,
-      "pageHeight": 900,
+      "pageHeight": 1271,
       "visibleViews": [
         "view-audit"
       ],
@@ -217,12 +217,12 @@
       "toastText": "",
       "rows": {
         "students": 28,
-        "sessions": 20,
-        "users": 2,
-        "audit": 16,
+        "sessions": 1,
+        "users": 1,
+        "audit": 20,
         "db": 1,
-        "att": 28,
-        "logs": 26
+        "att": 0,
+        "logs": 36
       },
       "stats": 5,
       "navCount": 10,
@@ -242,12 +242,12 @@
       "toastText": "",
       "rows": {
         "students": 28,
-        "sessions": 20,
-        "users": 2,
-        "audit": 16,
+        "sessions": 1,
+        "users": 1,
+        "audit": 20,
         "db": 1,
-        "att": 28,
-        "logs": 26
+        "att": 0,
+        "logs": 36
       },
       "stats": 5,
       "navCount": 10,
@@ -258,7 +258,7 @@
       "overflowX": 0,
       "scrollWidth": 390,
       "innerWidth": 390,
-      "pageHeight": 1411,
+      "pageHeight": 1361,
       "visibleViews": [
         "view-overview"
       ],
@@ -276,7 +276,13 @@
       },
       "stats": 5,
       "navCount": 10,
-      "errors": []
+      "errors": [
+        {
+          "stage": "admin-mobile",
+          "kind": "console-error",
+          "text": "Cannot read properties of undefined (reading 'incognito') at chrome-extension://nmhdhpibnnopknkmonacoephklnflpho/background.js:428"
+        }
+      ]
     }
   },
   "shots": {
@@ -293,7 +299,13 @@
     "settings": "D:\\AAA_Datas\\Projects\\AI-Powered-Location-Html-Template\\online-version\\tests\\screenshots\\admin\\admin-settings.png",
     "mobile": "D:\\AAA_Datas\\Projects\\AI-Powered-Location-Html-Template\\online-version\\tests\\screenshots\\admin\\admin-mobile.png"
   },
-  "errors": [],
+  "errors": [
+    {
+      "stage": "admin-mobile",
+      "kind": "console-error",
+      "text": "Cannot read properties of undefined (reading 'incognito') at chrome-extension://nmhdhpibnnopknkmonacoephklnflpho/background.js:428"
+    }
+  ],
   "injected": {
     "username": "admin",
     "role": "admin"

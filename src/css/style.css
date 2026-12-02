@@ -224,9 +224,9 @@ body.night .cloud { opacity: 0.18; }
   border-radius: 50%;
   background: #fff;
   opacity: 0;
-  animation: star-twinkle 3s ease-in-out infinite;
+  animation: none; /* 动画会覆盖静态 opacity，必须连动画一起按昼夜门控 */
 }
-body.night .star { opacity: 0.9; }
+body.night .star { opacity: 0.9; animation: star-twinkle 3s ease-in-out infinite; }
 @keyframes star-twinkle {
   0%, 100% { transform: scale(1); opacity: 0.9; }
   50% { transform: scale(0.5); opacity: 0.4; }

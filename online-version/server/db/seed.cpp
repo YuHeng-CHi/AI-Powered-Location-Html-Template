@@ -392,8 +392,8 @@ bool Database::seedInitialData(QString *errorMessage)
     // ---- 用户 ----
     const QString now = auth::currentIsoString();
     struct UserSeed { const char *username; const char *password; const char *displayName; const char *role; };
+    // v2.2：只预置管理员；学生通过注册页自助注册并绑定学生
     const UserSeed users[] = {
-        {"teacher", "Class@2026", "王老师", "teacher"},
         {"admin", "Admin@2026", "管理员", "admin"},
     };
     {
@@ -520,7 +520,7 @@ bool Database::seedInitialData(QString *errorMessage)
     }
 
     qInfo() << "db: seed data created -"
-            << "users:" << 2
+            << "users:" << 1
             << "students:" << kRosterSize
             << "sessions:" << kTotalSessions
             << "attendance:" << (kTotalSessions * kRosterSize)

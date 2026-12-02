@@ -179,4 +179,20 @@ QStringList headerAliases(std::initializer_list<const char *> names)
     return list;
 }
 
+QString sessionCookie(const QString &token, int maxAgeSeconds)
+{
+    // HttpOnly：JS 取不到，XSS 也偷不走；SameSite=Lax：常规跳转仍会带上
+    QString value = QStringLiteral("%1=%2; Path=/; HttpOnly; SameSite=Lax")
+                        .arg(QString::fromLatin1(kSessionCookie), token);
+    if (maxAgeSeconds > 0)
+        value += QStringLiteral("; Max-Age=%1").arg(maxAgeSeconds);
+    return value;
+}
+
+QString clearedSessionCookie()
+{
+    return QStringLiteral("%1=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0")
+        .arg(QString::fromLatin1(kSessionCookie));
+}
+
 } // namespace ov

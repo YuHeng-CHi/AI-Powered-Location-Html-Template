@@ -138,6 +138,16 @@ AppSettings AppSettings::load(const AppPaths &paths, QString *errorMessage)
         settings.autoStartService = root.value(QStringLiteral("autoStartService")).toBool();
     if (root.value(QStringLiteral("openBrowserOnStart")).isBool())
         settings.openBrowserOnStart = root.value(QStringLiteral("openBrowserOnStart")).toBool();
+    if (root.value(QStringLiteral("profile")).isString()) {
+        const QString profile = root.value(QStringLiteral("profile")).toString().trimmed().toLower();
+        if (profile == QLatin1String("local") || profile == QLatin1String("public"))
+            settings.profile = profile;
+    }
+    if (root.value(QStringLiteral("siteMode")).isString()) {
+        const QString mode = root.value(QStringLiteral("siteMode")).toString().trimmed().toLower();
+        if (mode == QLatin1String("app") || mode == QLatin1String("review"))
+            settings.siteMode = mode;
+    }
     return settings;
 }
 
@@ -154,6 +164,8 @@ bool AppSettings::save(const AppPaths &paths, QString *errorMessage) const
     root.insert(QStringLiteral("port"), static_cast<int>(port));
     root.insert(QStringLiteral("autoStartService"), autoStartService);
     root.insert(QStringLiteral("openBrowserOnStart"), openBrowserOnStart);
+    root.insert(QStringLiteral("siteMode"), siteMode);
+    root.insert(QStringLiteral("profile"), profile);
 
     QSaveFile file(paths.configFile);
     if (!file.open(QIODevice::WriteOnly)) {

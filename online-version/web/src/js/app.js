@@ -11,7 +11,7 @@
 let DATA = null;
 
 /* ---------------- 联网版顶栏 / 横幅 / 轻提示 ---------------- */
-const ROLE_LABELS = { admin: "管理员", teacher: "教师", student: "学生" };
+const ROLE_LABELS = { admin: "管理员", student: "学生" };
 
 // api.js 未加载（脚本缺失/被误改）时也不能让页面白屏
 function ovApi() {
@@ -78,13 +78,14 @@ function isUnauthorized(err) {
 
 // 校验 /api/report 数据形状，结构异常时按接口失败降级，避免渲染白屏
 function validDataset(data) {
+  // 注意：sessions 允许为空数组——新学期还没录数据是正常状态，
+  // 以前这里要求 length > 0，导致清空场次后整页报"数据结构异常"。
   return !!(
     data &&
-    data.meta &&
+    typeof data.meta === "object" &&
+    data.meta !== null &&
     Array.isArray(data.sessions) &&
-    data.sessions.length &&
-    Array.isArray(data.students) &&
-    data.students.length
+    Array.isArray(data.students)
   );
 }
 
@@ -175,12 +176,13 @@ function computeStats(data) {
   const totalEarly = sessions.reduce((s, x) => s + x.early, 0);
   const totalAbsent = sessions.reduce((s, x) => s + x.absent, 0);
   const totalLeave = sessions.reduce((s, x) => s + (x.leave || 0), 0);
-  const avgRate = +(totalPresent / totalSlots * 100).toFixed(1);
+  // 没有任何场次时 totalSlots 为 0，直接相除会得到 NaN（页面显示 "NaN%"）
+  const avgRate = totalSlots > 0 ? +(totalPresent / totalSlots * 100).toFixed(1) : 0;
 
   const latePersons = students.filter((s) => s.late > 5).length;
   const absentPersons = students.filter((s) => s.rate < 65).length;
-  const bestStreak = Math.max(...students.map((s) => s.streak));
-  const bestStudent = students.find((s) => s.streak === bestStreak);
+  const bestStreak = students.length ? Math.max(...students.map((s) => s.streak)) : 0;
+  const bestStudent = students.find((s) => s.streak === bestStreak) || { name: "—" };
 
   return {
     totalSlots, totalPresent, totalLate, totalEarly, totalAbsent, totalLeave,
@@ -249,6 +251,22 @@ function renderToday(data, stats) {
     seats: null,
   };
   const s = L.session;
+
+  // 还没有任何场次：给一个明确的空状态，别让整页因为读不到 session 而失败
+  if (!s) {
+    document.getElementById("todayTitle").textContent = "还没有任何场次";
+    const rateEl = document.getElementById("todayRate");
+    rateEl.textContent = "—";
+    document.getElementById("todayOf").textContent = "在「场次」页新建一场，或导入 CSV";
+    document.getElementById("todayChip").textContent = "等待第一场";
+    document.getElementById("todayMeta").innerHTML =
+      '<div class="mini-stat ok"><b>0</b><span>到场</span></div>' +
+      '<div class="mini-stat leave"><b>0</b><span>请假</span></div>' +
+      '<div class="mini-stat late"><b>0</b><span>迟到/缺勤</span></div>';
+    document.getElementById("todayNote").textContent = "有了第一场之后，这里会显示请假名单和全勤之星。";
+    return;
+  }
+
   const leaveNames = Array.isArray(L.leaveNames) ? L.leaveNames : [];
   document.getElementById("todayTitle").textContent = `${s.date} ${s.course} · ${L.timeLabel}`;
   countUp(document.getElementById("todayRate"), s.rate, 1, "%");

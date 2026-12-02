@@ -112,13 +112,12 @@ void UsersPage::onAdd()
     FormDialog dialog(QStringLiteral("新增用户"),
                       QStringLiteral("密码至少 8 位；创建后请告知使用者并尽快自行修改"), {
                           {QStringLiteral("username"), QStringLiteral("用户名"), QString(),
-                           QStringLiteral("例如 teacher2")},
+                           QStringLiteral("例如 zhangsan")},
                           {QStringLiteral("displayName"), QStringLiteral("显示名"), QString(),
                            QStringLiteral("例如 王老师")},
                           {QStringLiteral("role"), QStringLiteral("角色"),
-                           QStringLiteral("teacher"), QString(),
-                           {QStringLiteral("admin"), QStringLiteral("teacher"),
-                            QStringLiteral("student")}},
+                           QStringLiteral("student"), QString(),
+                           {QStringLiteral("student"), QStringLiteral("admin")}},
                           {QStringLiteral("password"), QStringLiteral("初始密码"), QString(),
                            QStringLiteral("至少 8 位"), {}, true},
                       }, this);
@@ -159,8 +158,7 @@ void UsersPage::onEdit()
                           {QStringLiteral("displayName"), QStringLiteral("显示名"), row.displayName,
                            QString()},
                           {QStringLiteral("role"), QStringLiteral("角色"), row.role, QString(),
-                           {QStringLiteral("admin"), QStringLiteral("teacher"),
-                            QStringLiteral("student")}},
+                           {QStringLiteral("student"), QStringLiteral("admin")}},
                       }, this);
 
     while (dialog.exec() == QDialog::Accepted) {

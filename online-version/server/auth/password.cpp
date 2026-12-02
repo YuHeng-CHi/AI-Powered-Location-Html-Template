@@ -34,6 +34,11 @@ QByteArray randomBytes(int count)
 
 } // namespace
 
+bool needsRehash(int iterations)
+{
+    return iterations < kPbkdf2Iterations;
+}
+
 QByteArray generateSalt(int bytes)
 {
     return randomBytes(bytes);

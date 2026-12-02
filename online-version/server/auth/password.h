@@ -6,9 +6,11 @@
 
 namespace ov::auth {
 
-/// PBKDF2-HMAC-SHA256 参数（docs/API.md 第 4 节安全要求）：
-/// 16 字节随机盐、120000 次迭代、32 字节输出，十六进制小写存储。
-inline constexpr int kPbkdf2Iterations = 120000;
+/// PBKDF2-HMAC-SHA256 参数。
+/// v2.2 起迭代次数从 120000 提升到 240000（OWASP 对 SHA-256 的建议区间取中值，
+/// 兼顾校园服务器的登录延迟）。老哈希不受影响：users.iterations 记录各自参数，
+/// 登录成功后按需透明重算（见 SessionManager::authenticate）。
+inline constexpr int kPbkdf2Iterations = 240000;
 inline constexpr int kSaltBytes = 16;
 inline constexpr int kKeyBytes = 32;
 
@@ -19,6 +21,9 @@ struct PasswordDigest
     QString hashHex;                          ///< PBKDF2 结果（十六进制）
     int iterations = kPbkdf2Iterations;       ///< 迭代次数
 };
+
+/// 该哈希参数是否低于当前标准（用于登录时透明升级）。
+bool needsRehash(int iterations);
 
 /// 生成加密安全随机盐（默认 16 字节）。
 QByteArray generateSalt(int bytes = kSaltBytes);

@@ -160,9 +160,14 @@ bool Repository::reportLatest(SessionRow *session, bool *found, QVector<SessionS
 
 QString Repository::teacherDisplayName() const
 {
+    // v2.2 起没有 teacher 角色：优先用设置里填写的任课教师，其次取管理员显示名
+    const QString configured = setting(QStringLiteral("class.teacher"));
+    if (!configured.isEmpty())
+        return configured;
+
     QSqlQuery query(connection());
     if (query.exec(QStringLiteral(
-            "SELECT display_name FROM users WHERE role = 'teacher' ORDER BY id ASC LIMIT 1"))
+            "SELECT display_name FROM users WHERE role = 'admin' ORDER BY id ASC LIMIT 1"))
         && query.next()) {
         const QString name = query.value(0).toString();
         if (!name.isEmpty())

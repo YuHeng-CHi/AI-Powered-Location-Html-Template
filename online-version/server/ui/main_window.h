@@ -4,6 +4,7 @@
 
 #include <QMainWindow>
 
+class QComboBox;
 class QLabel;
 class QLineEdit;
 class QSpinBox;
@@ -45,6 +46,9 @@ private slots:
 
 private:
     void buildUi(const AppSettings &settings);
+    /// 按「本地测试 / 公网审核」档位填好地址、端口与站点模式。
+    void applyProfile(const QString &profile);
+    QString currentProfile() const;
     QWidget *buildOverviewPage();
     QWidget *buildSettingsPage();
     void wireController();
@@ -57,6 +61,8 @@ private:
     QTabWidget *m_tabs = nullptr;
     QLineEdit *m_hostEdit = nullptr;
     QSpinBox *m_portSpin = nullptr;
+    QComboBox *m_profileBox = nullptr;
+    QLabel *m_profileHint = nullptr;
     QPushButton *m_startButton = nullptr;
     QPushButton *m_stopButton = nullptr;
 
@@ -82,6 +88,7 @@ private:
     QLineEdit *m_classTerm = nullptr;
     QLineEdit *m_classCourse = nullptr;
     QLineEdit *m_classTimeLabel = nullptr;
+    QComboBox *m_siteModeBox = nullptr;
 
     // 状态栏
     QLabel *m_statusService = nullptr;

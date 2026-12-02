@@ -134,6 +134,7 @@ QJsonObject toJson(const auth::AuthUser &user)
     object.insert(QStringLiteral("username"), user.username);
     object.insert(QStringLiteral("displayName"), user.displayName);
     object.insert(QStringLiteral("role"), user.role);
+    object.insert(QStringLiteral("studentId"), QJsonValue(user.studentId));
     object.insert(QStringLiteral("lastLoginAt"), user.lastLoginAt);
     return object;
 }
