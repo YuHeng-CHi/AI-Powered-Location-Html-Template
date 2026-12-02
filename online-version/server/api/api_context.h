@@ -1,4 +1,4 @@
-#pragma once
+﻿#pragma once
 
 // ============================================================
 // ApiContext：一次请求能看到的全部依赖。
@@ -19,6 +19,7 @@ class Repository;
 class ReportService;
 class CheckinService;
 class IntegrationService;
+class StagingService;
 
 /// 调用者身份：人类用户（Bearer token）或机器凭证（API Key，ov_ 前缀）二选一。
 struct ApiCaller
@@ -45,6 +46,7 @@ struct ApiContext
     ReportService *report = nullptr;
     CheckinService *checkin = nullptr;
     IntegrationService *integrations = nullptr;
+    StagingService *staging = nullptr;
     std::shared_ptr<auth::SessionManager> sessions;
 };
 

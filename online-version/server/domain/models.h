@@ -1,4 +1,4 @@
-#pragma once
+﻿#pragma once
 
 // ============================================================
 // 领域模型：跨层传递的纯数据结构。
@@ -18,6 +18,23 @@ struct StudentRow
     QString name;
 };
 
+/// WPS 暂存池里的一条打卡记录（尚未归档到场次）。
+struct StagingRow
+{
+    qint64 id = 0;
+    QString person;      ///< 表单里原样的「打卡人信息」
+    QString studentNo;   ///< 解析出的学号（解析失败为空）
+    qint64 studentId = 0;
+    QString studentName;
+    QString status;      ///< present / late / leave
+    QString note;
+    QString outcome;     ///< staged / archived / unresolved
+    QString message;
+    QString rawJson;
+    QString pushedAt;
+    qint64 sessionId = 0;
+    QString archivedAt;
+};
 /// 场次（checkin_sessions 表）。统计字段由 attendance_records 反算，保证与明细一致。
 struct SessionRow
 {

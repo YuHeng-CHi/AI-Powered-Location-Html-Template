@@ -20,6 +20,7 @@
 #include <QJsonObject>
 #include <QPair>
 #include <QSqlDatabase>
+#include <QDateTime>
 #include <QString>
 #include <QStringList>
 #include <QVector>
@@ -57,6 +58,15 @@ public:
                        const QString &initialStatus, SessionRow *created, QString *error);
     bool updateSession(const SessionRow &row, QString *error);
     bool deleteSession(qint64 id, QString *error);
+    // ---- WPS 暂存池 ----
+    bool insertStaging(const StagingRow &row, qint64 *newId, QString *error);
+    bool listStaging(int limit, bool onlyUnarchived, QVector<StagingRow> *out, QString *error) const;
+    bool latestStagingPush(QDateTime *out, bool *found, QString *error) const;
+    /// 把指定记录标记为已归档到某场次；ids 为空表示全部未归档记录。
+    bool markStagingArchived(const QVector<qint64> &ids, qint64 sessionId, QString *error);
+    /// 只保留最近 keep 条，超出按 pushed_at 删除最早的。
+    bool pruneStaging(int keep, QString *error);
+
     /// 依据 attendance_records 反算 total/present/late/early/absent/leave/rate。
     bool recomputeSession(qint64 id, QString *error);
 

@@ -11,6 +11,7 @@
 #include "http/router.h"
 #include "serialize.h"
 #include "service/checkin_service.h"
+#include "service/staging_service.h"
 #include "service/integration_service.h"
 #include "service/intent_parser.h"
 #include "service/report_service.h"
@@ -271,107 +272,62 @@ HttpResponse handleWpsWebhook(const ApiContext &context, const HttpRequest &requ
     QHash<QString, QString> fields;
     collectWpsFields(body, &fields);
 
-    QString studentNo = pickWpsField(fields, {QStringLiteral("学号"),
-                                              QStringLiteral("studentNo"),
-                                              QStringLiteral("学号/工号")});
-    // 新表单只有一个「打卡人信息」字段：学号或姓名都行
-    if (studentNo.isEmpty()) {
-        const QString person = pickWpsField(fields, {QStringLiteral("打卡人信息"),
-                                                     QStringLiteral("签到人"),
-                                                     QStringLiteral("打卡人"),
-                                                     QStringLiteral("姓名")});
-        if (!person.isEmpty()) {
-            QString personError;
-            studentNo = resolvePersonToStudentNo(context, person, &personError);
-            if (studentNo.isEmpty()) {
-                qWarning().noquote() << "wps webhook: 打卡人解析失败：" << personError;
-                return badRequest(personError.isEmpty()
-                                      ? QStringLiteral("打卡人信息无法识别")
-                                      : personError);
-            }
-        }
-    }
-    if (studentNo.isEmpty() && fields.isEmpty()) {
-        // 探活请求（没有字段）：返回 200，让 WPS 认为地址可达
+    // 新表单只有一个「打卡人信息」字段：学号或姓名都行；解析失败也先落暂存，
+    // 老师能在看板上看到「查无此人」的记录再手动处理。
+    const QString person = pickWpsField(fields, {QStringLiteral("打卡人信息"),
+                                                QStringLiteral("签到人"),
+                                                QStringLiteral("打卡人"),
+                                                QStringLiteral("姓名")});
+
+    // 探活请求（没有任何答案字段）：返回 200，让 WPS 认为地址可达
+    if (fields.isEmpty()) {
         return jsonOk({{QStringLiteral("service"), QStringLiteral("wps-webhook")},
                        {QStringLiteral("ok"), true}});
     }
-    if (studentNo.isEmpty()) {
-        qWarning().noquote() << "wps webhook: 推送里找不到学号，原始报文："
-                             << QString::fromUtf8(QJsonDocument(body).toJson(QJsonDocument::Compact)).left(500);
-        return badRequest(QStringLiteral("推送数据里找不到「学号」字段"));
+    if (person.isEmpty()) {
+        qWarning().noquote() << "wps webhook: 推送里找不到打卡人信息，原始报文："
+                             << QString::fromUtf8(
+                                    QJsonDocument(body).toJson(QJsonDocument::Compact))
+                                    .left(500);
+        return badRequest(QStringLiteral("推送数据里找不到「打卡人信息」字段"));
     }
 
-    const QString name = pickWpsField(fields, {QStringLiteral("姓名"), QStringLiteral("name")});
     const QString statusText = pickWpsField(fields, {QStringLiteral("本次考勤"),
                                                      QStringLiteral("今日状态"),
                                                      QStringLiteral("签到状态"),
                                                      QStringLiteral("状态"),
                                                      QStringLiteral("status")});
-    const QString submittedAt = pickWpsField(fields, {QStringLiteral("提交时间"),
-                                                      QStringLiteral("提交日期"),
-                                                      QStringLiteral("submittedAt")});
-    const QString note = pickWpsField(fields, {QStringLiteral("备注"), QStringLiteral("请假原因")});
+    const QString note = pickWpsField(fields, {QStringLiteral("备注"),
+                                                QStringLiteral("请假事由"),
+                                                QStringLiteral("请假原因")});
 
-    // 场次：优先设置里钉死的，其次按推送日期/今天匹配
-    qint64 sessionId = context.repository->setting(QStringLiteral("wps.sessionId")).toLongLong();
-    SessionRow session;
-    QString dbError;
-    if (sessionId <= 0) {
-        QString date = submittedAt.left(10);
-        QDate parsed = QDate::fromString(date, Qt::ISODate);
-        if (!parsed.isValid())
-            parsed = QDate::currentDate();
-        if (!context.repository->sessionByDate(parsed.toString(Qt::ISODate), &session, &dbError)) {
-            return HttpResponse::error(
-                409, QStringLiteral("no_session"),
-                QStringLiteral("推送日期 %1 没有场次，请在后台设置推送目标场次")
-                    .arg(parsed.toString(Qt::ISODate)));
-        }
-        sessionId = session.id;
+    // ---- 落暂存池：不直接写考勤 ----
+    // 一张表单可以连续签到多节课：推送先进暂存，老师（或空闲 30 分钟后）
+    // 统一归档到场次，避免每节课都重新绑定 WPS。
+    if (!context.staging)
+        return internalError(QStringLiteral("暂存服务未装配"));
+
+    StagingRow staged;
+    QString stageError;
+    if (!context.staging->stage(person, normalizeWpsStatus(statusText), note,
+                                QString::fromUtf8(QJsonDocument(body).toJson(QJsonDocument::Compact)),
+                                &staged, &stageError)) {
+        return badRequest(stageError);
     }
 
-    QJsonObject row;
-    row.insert(QStringLiteral("studentNo"), studentNo);
-    row.insert(QStringLiteral("name"), name);
-    row.insert(QStringLiteral("status"), normalizeWpsStatus(statusText));
-    row.insert(QStringLiteral("submittedAt"), submittedAt);
-    row.insert(QStringLiteral("note"), note);
-
-    QJsonArray rows;
-    rows.append(row);
-    QJsonObject importBody;
-    importBody.insert(QStringLiteral("sessionId"), QJsonValue(sessionId));
-    importBody.insert(QStringLiteral("rows"), rows);
-    // 推送可能比时间窗晚到；默认照常走策略，需要时用设置显式放开
-    if (context.repository->setting(QStringLiteral("wps.webhookForce"), QString()) == QLatin1String("1"))
-        importBody.insert(QStringLiteral("force"), true);
-
-    // webhook 已用共享令牌鉴权，这里用一个受信的系统身份，
-    // 否则 force 补录会被 requireScope(admin/checkin:force) 挡住
-    ApiCaller trusted;
-    auth::AuthUser systemUser;
-    systemUser.username = QStringLiteral("wps-webhook");
-    systemUser.displayName = QStringLiteral("WPS 表单推送");
-    systemUser.role = QStringLiteral("admin");
-    trusted.user = systemUser;
-
-    HttpResponse result = importWpsCheckins(context, request, trusted, importBody);
-    // 统一回 200：WPS 收到非 200 会重试，重试对幂等无害但会刷日志
-    if (result.status >= 400) {
-        QJsonObject fallback;
-        fallback.insert(QStringLiteral("ok"), false);
-        const QJsonObject inner = QJsonDocument::fromJson(result.body).object();
-        fallback.insert(QStringLiteral("message"),
-                        inner.value(QStringLiteral("message")).toString(
-                            QStringLiteral("已收到但未入库")));
-        const QString reason = inner.value(QStringLiteral("error")).toString();
-        if (!reason.isEmpty())
-            fallback.insert(QStringLiteral("error"), reason);
-        return jsonOk(fallback);
-    }
-    return result;
+    QJsonObject payload;
+    payload.insert(QStringLiteral("ok"), true);
+    payload.insert(QStringLiteral("staged"), true);
+    payload.insert(QStringLiteral("stagedId"), QJsonValue(staged.id));
+    payload.insert(QStringLiteral("person"), staged.person);
+    payload.insert(QStringLiteral("studentNo"), staged.studentNo);
+    payload.insert(QStringLiteral("studentName"), staged.studentName);
+    payload.insert(QStringLiteral("status"), staged.status);
+    payload.insert(QStringLiteral("outcome"), staged.outcome);
+    payload.insert(QStringLiteral("message"), staged.message);
+    return jsonOk(payload);
 }
+
 
 /// 把「打卡人信息」解析成学号。
 /// 表单只留一个字段，学生填学号或姓名都行：
@@ -918,6 +874,95 @@ void registerCheckinRoutes(Router &router, ApiContext &context)
         recordAudit(context, request, caller, QStringLiteral("client.delete"),
                     QStringLiteral("删除机器凭证 #%1").arg(QString::number(id)));
         return jsonOk();
+    });
+
+    // ---------------- WPS 暂存池 ----------------
+    router.add(QStringLiteral("GET"), QStringLiteral("/api/admin/staging"),
+               [context](const HttpRequest &request) -> HttpResponse {
+        const ApiCaller caller = resolveCaller(context, request);
+        HttpResponse error;
+        if (!requireAdmin(caller, &error))
+            return error;
+        if (!context.staging || !context.repository)
+            return internalError(QStringLiteral("暂存服务未装配"));
+
+        const bool onlyPending = request.queryValue(QStringLiteral("only")) != QLatin1String("all");
+        const int limit = request.queryValue(QStringLiteral("limit")).toInt();
+        QVector<StagingRow> rows;
+        QString dbError;
+        if (!context.repository->listStaging(limit > 0 ? limit : 100, onlyPending, &rows, &dbError))
+            return internalError(dbError);
+
+        QJsonArray items;
+        for (const StagingRow &row : rows) {
+            QJsonObject item;
+            item.insert(QStringLiteral("id"), QJsonValue(row.id));
+            item.insert(QStringLiteral("person"), row.person);
+            item.insert(QStringLiteral("studentNo"), row.studentNo);
+            item.insert(QStringLiteral("studentId"), QJsonValue(row.studentId));
+            item.insert(QStringLiteral("studentName"), row.studentName);
+            item.insert(QStringLiteral("status"), row.status);
+            item.insert(QStringLiteral("note"), row.note);
+            item.insert(QStringLiteral("outcome"), row.outcome);
+            item.insert(QStringLiteral("message"), row.message);
+            item.insert(QStringLiteral("pushedAt"), row.pushedAt);
+            item.insert(QStringLiteral("sessionId"), QJsonValue(row.sessionId));
+            item.insert(QStringLiteral("archivedAt"), row.archivedAt);
+            items.append(item);
+        }
+
+        QJsonObject payload;
+        payload.insert(QStringLiteral("items"), items);
+        payload.insert(QStringLiteral("count"), items.size());
+        payload.insert(QStringLiteral("idleMinutes"), context.staging->idleMinutes());
+        return jsonOk(payload);
+    });
+
+    router.add(QStringLiteral("POST"), QStringLiteral("/api/admin/staging/archive"),
+               [context](const HttpRequest &request) -> HttpResponse {
+        const ApiCaller caller = resolveCaller(context, request);
+        HttpResponse error;
+        if (!requireAdmin(caller, &error))
+            return error;
+
+        QJsonObject body;
+        if (!parseJsonObject(request, &body, &error))
+            return error;
+
+        const qint64 sessionId =
+            static_cast<qint64>(body.value(QStringLiteral("sessionId")).toDouble());
+        QVector<qint64> ids;
+        for (const QJsonValue &value : body.value(QStringLiteral("ids")).toArray())
+            ids.append(static_cast<qint64>(value.toDouble()));
+
+        QString archiveError;
+        const int accepted = context.staging->archive(ids, sessionId, caller.describe(),
+                                                      request.peerAddress, &archiveError);
+        if (!archiveError.isEmpty() && accepted == 0)
+            return badRequest(archiveError);
+
+        recordAudit(context, request, caller, QStringLiteral("staging.archive"),
+                    QStringLiteral("归档 %1 条暂存到场次 #%2").arg(accepted).arg(sessionId));
+
+        QJsonObject payload;
+        payload.insert(QStringLiteral("accepted"), accepted);
+        payload.insert(QStringLiteral("sessionId"), QJsonValue(sessionId));
+        return jsonOk(payload);
+    });
+
+    router.add(QStringLiteral("POST"), QStringLiteral("/api/admin/staging/sweep"),
+               [context](const HttpRequest &request) -> HttpResponse {
+        const ApiCaller caller = resolveCaller(context, request);
+        HttpResponse error;
+        if (!requireAdmin(caller, &error))
+            return error;
+        QString sweepError;
+        const int accepted = context.staging->sweepAuto(&sweepError);
+        QJsonObject payload;
+        payload.insert(QStringLiteral("archived"), accepted);
+        if (!sweepError.isEmpty())
+            payload.insert(QStringLiteral("message"), sweepError);
+        return jsonOk(payload);
     });
 
     // ---------------- WPS 表单数据推送（Webhook）----------------

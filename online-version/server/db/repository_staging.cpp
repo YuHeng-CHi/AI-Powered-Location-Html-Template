@@ -1,0 +1,162 @@
+#include "db/repository.h"
+
+#include "db/database.h"
+
+#include <QSqlError>
+#include <QSqlQuery>
+
+namespace ov {
+
+namespace {
+
+void setError(QString *error, const QString &prefix, const QSqlQuery &query)
+{
+    if (error)
+        *error = prefix + query.lastError().text();
+}
+
+
+StagingRow readStaging(const QSqlQuery &query)
+{
+    StagingRow row;
+    row.id = query.value(0).toLongLong();
+    row.person = query.value(1).toString();
+    row.studentNo = query.value(2).toString();
+    row.studentId = query.value(3).toLongLong();
+    row.status = query.value(4).toString();
+    row.note = query.value(5).toString();
+    row.outcome = query.value(6).toString();
+    row.message = query.value(7).toString();
+    row.rawJson = query.value(8).toString();
+    row.pushedAt = query.value(9).toString();
+    row.sessionId = query.value(10).toLongLong();
+    row.archivedAt = query.value(11).toString();
+    return row;
+}
+
+const char *kStagingColumns =
+    "id, person, student_no, student_id, status, note, outcome, message, raw_json, "
+    "pushed_at, session_id, archived_at";
+
+} // namespace
+
+bool Repository::insertStaging(const StagingRow &row, qint64 *newId, QString *error)
+{
+    QSqlQuery query(connection());
+    query.prepare(QStringLiteral(
+        "INSERT INTO wps_staging (person, student_no, student_id, status, note, outcome, "
+        "message, raw_json, pushed_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)"));
+    // QString 为空且未赋值时是 null，会绑成 SQL NULL，与 NOT NULL 冲突
+    const auto text = [](const QString &value) {
+        return value.isNull() ? QString::fromLatin1("") : value;
+    };
+    query.addBindValue(text(row.person));
+    query.addBindValue(text(row.studentNo));
+    query.addBindValue(row.studentId);
+    query.addBindValue(text(row.status));
+    query.addBindValue(text(row.note));
+    query.addBindValue(text(row.outcome));
+    query.addBindValue(text(row.message));
+    query.addBindValue(text(row.rawJson));
+    query.addBindValue(text(row.pushedAt));
+    if (!query.exec()) {
+        setError(error, QStringLiteral("写入暂存失败："), query);
+        return false;
+    }
+    if (newId)
+        *newId = query.lastInsertId().toLongLong();
+    return true;
+}
+
+bool Repository::listStaging(int limit, bool onlyUnarchived, QVector<StagingRow> *out,
+                             QString *error) const
+{
+    if (!out)
+        return false;
+    out->clear();
+    QSqlQuery query(connection());
+    QString sql = QStringLiteral("SELECT %1 FROM wps_staging")
+                      .arg(QString::fromLatin1(kStagingColumns));
+    if (onlyUnarchived)
+        sql += QStringLiteral(" WHERE archived_at = ''");
+    sql += QStringLiteral(" ORDER BY id DESC LIMIT ?");
+    query.prepare(sql);
+    query.addBindValue(limit > 0 ? limit : 200);
+    if (!query.exec()) {
+        setError(error, QStringLiteral("读取暂存失败："), query);
+        return false;
+    }
+    while (query.next())
+        out->append(readStaging(query));
+    return true;
+}
+
+bool Repository::latestStagingPush(QDateTime *out, bool *found, QString *error) const
+{
+    if (found)
+        *found = false;
+    QSqlQuery query(connection());
+    if (!query.exec(QStringLiteral("SELECT MAX(pushed_at) FROM wps_staging"))) {
+        setError(error, QStringLiteral("读取暂存时间失败："), query);
+        return false;
+    }
+    if (!query.next())
+        return true;
+    const QString latest = query.value(0).toString();
+    const QDateTime parsed = QDateTime::fromString(latest, Qt::ISODate);
+    if (parsed.isValid()) {
+        if (out)
+            *out = parsed;
+        if (found)
+            *found = true;
+    }
+    return true;
+}
+
+bool Repository::markStagingArchived(const QVector<qint64> &ids, qint64 sessionId,
+                                     QString *error)
+{
+    const QString stamp = QDateTime::currentDateTime().toString(Qt::ISODate);
+    QSqlQuery query(connection());
+    if (ids.isEmpty()) {
+        query.prepare(QStringLiteral(
+            "UPDATE wps_staging SET session_id = ?, archived_at = ? WHERE archived_at = ''"));
+        query.addBindValue(sessionId);
+        query.addBindValue(stamp);
+    } else {
+        QStringList placeholders;
+        for (int i = 0; i < ids.size(); ++i)
+            placeholders << QStringLiteral("?");
+        query.prepare(QStringLiteral(
+                          "UPDATE wps_staging SET session_id = ?, archived_at = ? "
+                          "WHERE id IN (%1)")
+                          .arg(placeholders.join(QStringLiteral(","))));
+        query.addBindValue(sessionId);
+        query.addBindValue(stamp);
+        for (qint64 id : ids)
+            query.addBindValue(id);
+    }
+    if (!query.exec()) {
+        setError(error, QStringLiteral("标记归档失败："), query);
+        return false;
+    }
+    return true;
+}
+
+bool Repository::pruneStaging(int keep, QString *error)
+{
+    if (keep <= 0)
+        keep = 300;
+    QSqlQuery query(connection());
+    query.prepare(QStringLiteral(
+        "DELETE FROM wps_staging WHERE archived_at <> '' AND id NOT IN "
+        "(SELECT id FROM wps_staging WHERE archived_at <> '' ORDER BY id DESC LIMIT ?)"));
+    query.addBindValue(keep);
+    if (!query.exec()) {
+        setError(error, QStringLiteral("清理暂存失败："), query);
+        return false;
+    }
+    return true;
+}
+
+} // namespace ov

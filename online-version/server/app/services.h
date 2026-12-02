@@ -1,4 +1,4 @@
-#pragma once
+﻿#pragma once
 
 // ============================================================
 // Services：业务服务集合 + ApiContext 装配。
@@ -17,6 +17,7 @@ class Repository;
 class ReportService;
 class CheckinService;
 class IntegrationService;
+class StagingService;
 
 namespace app {
 
@@ -36,12 +37,14 @@ public:
     ReportService &report() { return *m_report; }
     CheckinService &checkin() { return *m_checkin; }
     IntegrationService &integrations() { return *m_integrations; }
+    StagingService &staging() { return *m_staging; }
 
 private:
     std::shared_ptr<auth::SessionManager> m_sessions;
     std::unique_ptr<IntegrationService> m_integrations;
     std::unique_ptr<CheckinService> m_checkin;
     std::unique_ptr<ReportService> m_report;
+    std::unique_ptr<StagingService> m_staging;
     ApiContext m_context;
 };
 

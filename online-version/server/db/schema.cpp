@@ -1,4 +1,4 @@
-#include "database.h"
+﻿#include "database.h"
 
 #include "auth/password.h"
 
@@ -293,6 +293,23 @@ CREATE TABLE IF NOT EXISTS integration_outbox (
     updated_at TEXT    NOT NULL DEFAULT ''
 ))sql"),
         QStringLiteral("CREATE INDEX IF NOT EXISTS idx_outbox_status ON integration_outbox(status)"),
+        QStringLiteral(R"sql(
+CREATE TABLE IF NOT EXISTS wps_staging (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    person      TEXT    NOT NULL,
+    student_no  TEXT    NOT NULL DEFAULT '',
+    student_id  INTEGER NOT NULL DEFAULT 0,
+    status      TEXT    NOT NULL DEFAULT 'present',
+    note        TEXT    NOT NULL DEFAULT '',
+    outcome     TEXT    NOT NULL DEFAULT 'staged',
+    message     TEXT    NOT NULL DEFAULT '',
+    raw_json    TEXT    NOT NULL DEFAULT '',
+    pushed_at   TEXT    NOT NULL,
+    session_id  INTEGER NOT NULL DEFAULT 0,
+    archived_at TEXT    NOT NULL DEFAULT ''
+))sql"),
+        QStringLiteral("CREATE INDEX IF NOT EXISTS idx_staging_pushed ON wps_staging(pushed_at)"),
+        QStringLiteral("CREATE INDEX IF NOT EXISTS idx_staging_session ON wps_staging(session_id)"),
     };
 
     for (const QString &sql : statements) {

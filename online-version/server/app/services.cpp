@@ -1,9 +1,10 @@
-#include "services.h"
+﻿#include "services.h"
 
 #include "auth/session.h"
 #include "db/database.h"
 #include "service/checkin_service.h"
 #include "service/integration_service.h"
+#include "service/staging_service.h"
 #include "service/report_service.h"
 
 namespace ov::app {
@@ -12,6 +13,7 @@ Services::Services(Database &database, Repository &repository)
     : m_integrations(std::make_unique<IntegrationService>(repository))
     , m_checkin(std::make_unique<CheckinService>(repository, *m_integrations))
     , m_report(std::make_unique<ReportService>(database, repository))
+    , m_staging(std::make_unique<StagingService>(repository, *m_checkin))
 {
     m_sessions = std::make_shared<auth::SessionManager>(database);
     rebind(database, repository);
@@ -27,6 +29,7 @@ void Services::rebind(Database &database, Repository &repository)
     m_context.checkin = m_checkin.get();
     m_context.integrations = m_integrations.get();
     m_context.sessions = m_sessions;
+    m_context.staging = m_staging.get();
 }
 
 } // namespace ov::app

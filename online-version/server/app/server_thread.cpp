@@ -1,4 +1,6 @@
-#include "server_thread.h"
+﻿#include "server_thread.h"
+
+#include <QTimer>
 
 #include "api/api.h"
 #include "app/services.h"
@@ -9,6 +11,7 @@
 #include "http/http_server.h"
 #include "http/router.h"
 #include "http/static_files.h"
+#include "service/staging_service.h"
 
 namespace ov::app {
 
@@ -69,6 +72,17 @@ void ServerThread::run()
                              .arg(m_port)
                              .arg(router.routeCount());
     emit listening(m_port);
+
+    // 空闲自动归档：每分钟看一眼暂存池，超过阈值就统一归档到场次
+    QTimer archiver;
+    archiver.setInterval(60 * 1000);
+    QObject::connect(&archiver, &QTimer::timeout, &server, [&services]() {
+        QString error;
+        services.staging().sweepAuto(&error);
+        if (!error.isEmpty())
+            qWarning().noquote() << "staging: 自动归档失败：" << error;
+    });
+    archiver.start();
 
     exec(); // 本线程的事件循环：HTTP 请求全部在这里处理
 
