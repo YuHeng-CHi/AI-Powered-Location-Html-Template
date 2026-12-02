@@ -134,8 +134,133 @@
     toast("已开始下载：" + name, "ok");
   }
 
+  /* ---------------- 弹窗表单 ---------------- */
+  const modal = {
+    onSubmit: null,
+    busy: false,
+  };
+
+  function closeModal() {
+    const el = $("modal");
+    if (el) el.classList.remove("show");
+    modal.onSubmit = null;
+    modal.busy = false;
+    const ok = $("modalOk");
+    if (ok) {
+      ok.disabled = false;
+      ok.textContent = "确定";
+    }
+    const form = $("modalForm");
+    if (form) form.innerHTML = "";
+  }
+
+  /**
+   * 打开弹窗。
+   * fields: [{ name, label, type, value, placeholder, options, required, span, help }]
+   */
+  function openModal(config) {
+    const box = $("modal");
+    const form = $("modalForm");
+    $("modalTitle").textContent = config.title || "编辑";
+    $("modalSub").textContent = config.sub || "";
+    form.innerHTML = "";
+
+    (config.fields || []).forEach((field) => {
+      const wrap = document.createElement("div");
+      wrap.className = "field";
+      if (field.span === "full") wrap.style.gridColumn = "1 / -1";
+
+      if (field.type !== "hidden") {
+        const label = document.createElement("label");
+        label.setAttribute("for", "fld-" + field.name);
+        label.innerHTML = esc(field.label || field.name) +
+          (field.required ? '<span class="req">*</span>' : "");
+        wrap.appendChild(label);
+      }
+
+      let input;
+      if (field.type === "select") {
+        input = document.createElement("select");
+        (field.options || []).forEach((option) => {
+          const opt = document.createElement("option");
+          opt.value = option.value;
+          opt.textContent = option.label;
+          input.appendChild(opt);
+        });
+      } else if (field.type === "textarea") {
+        input = document.createElement("textarea");
+      } else {
+        input = document.createElement("input");
+        input.type = field.type || "text";
+      }
+      input.id = "fld-" + field.name;
+      input.name = field.name;
+      if (field.placeholder) input.placeholder = field.placeholder;
+      if (field.required) input.required = true;
+      if (field.type === "password") input.autocomplete = "new-password";
+      if (field.value !== undefined && field.value !== null) input.value = field.value;
+      wrap.appendChild(input);
+
+      if (field.help) {
+        const help = document.createElement("div");
+        help.className = "muted";
+        help.style.fontSize = "11px";
+        help.textContent = field.help;
+        wrap.appendChild(help);
+      }
+      form.appendChild(wrap);
+    });
+
+    modal.onSubmit = config.onSubmit || null;
+    $("modalOk").textContent = config.okText || "确定";
+    $("modalOk").className = "btn " + (config.danger ? "btn-danger" : "btn-primary");
+    box.classList.add("show");
+
+    const first = form.querySelector("input, select, textarea");
+    if (first) setTimeout(() => first.focus(), 40);
+  }
+
+  function readModal() {
+    const values = {};
+    $$("#modalForm input, #modalForm select, #modalForm textarea").forEach((input) => {
+      values[input.name] = input.value;
+    });
+    return values;
+  }
+
+  async function submitModal() {
+    if (!modal.onSubmit || modal.busy) return;
+    const values = readModal();
+    const okBtn = $("modalOk");
+    modal.busy = true;
+    okBtn.disabled = true;
+    const label = okBtn.textContent;
+    okBtn.innerHTML = '<span class="spinner"></span>';
+    try {
+      await modal.onSubmit(values);
+      closeModal();
+    } catch (err) {
+      toast(errorText(err), "err");
+      okBtn.disabled = false;
+      okBtn.textContent = label;
+      modal.busy = false;
+    }
+  }
+
+  function confirmDialog(title, message, onConfirm, okText) {
+    openModal({
+      title: title,
+      sub: message,
+      fields: [],
+      okText: okText || "确认删除",
+      danger: true,
+      onSubmit: onConfirm,
+    });
+  }
+
   window.OVAdminUtils = {
     $, $$, esc, fmtTime, fmtUptime, fmtBytes,
     toast, showAlert, hideAlert, errorText, req, download,
+    modal, openModal, closeModal, readModal, submitModal, confirmDialog,
   };
 })();
