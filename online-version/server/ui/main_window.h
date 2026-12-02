@@ -64,6 +64,8 @@ private:
     ServiceController *m_controller = nullptr;
 
     QTabWidget *m_tabs = nullptr;
+    QTabWidget *m_recordsTabs = nullptr;  ///< 签到记录：场次 + 考勤
+    QTabWidget *m_systemTabs = nullptr;   ///< 系统：用户 + 数据库 + 日志 + 设置
     QLineEdit *m_hostEdit = nullptr;
     QSpinBox *m_portSpin = nullptr;
     QComboBox *m_profileBox = nullptr;

@@ -23,20 +23,16 @@
 
     <nav class="adm-nav" id="nav" aria-label="后台导航">
       <div class="nav-group">数据</div>
-      <button type="button" data-view="overview" class="active"><span class="ic">📊</span>总览</button>
-      <button type="button" data-view="students"><span class="ic">👥</span>学生名单<span class="count" id="navStudents">—</span></button>
-      <button type="button" data-view="sessions"><span class="ic">📅</span>考勤场次<span class="count" id="navSessions">—</span></button>
-      <button type="button" data-view="attendance"><span class="ic">✅</span>考勤录入</button>
-      <a class="nav-link" href="wps-import.html"><span class="ic">📋</span>WPS 表单签到</a>
-
-      <div class="nav-group">系统</div>
-      <button type="button" data-view="users"><span class="ic">🔑</span>后台用户<span class="count" id="navUsers">—</span></button>
-      <button type="button" data-view="io"><span class="ic">⇅</span>导入导出</button>
-      <button type="button" data-view="database"><span class="ic">🗄</span>数据库</button>
-      <button type="button" data-view="logs"><span class="ic">📜</span>运行日志</button>
-      <button type="button" data-view="audit"><span class="ic">🧾</span>操作审计</button>
-      <button type="button" data-view="settings"><span class="ic">⚙️</span>系统设置</button>
-    </nav>
+      <button type="button" data-view="overview" class="active"><span class="ic">📊</span>看板</button>
+          <button type="button" data-group="records"><span class="ic">✅</span>签到记录
+            <span class="count" id="navSessions">—</span></button>
+          <button type="button" data-view="students"><span class="ic">👥</span>学生
+            <span class="count" id="navStudents">—</span></button>
+          <button type="button" data-group="system"><span class="ic">⚙️</span>系统
+            <span class="count" id="navUsers">—</span></button>
+    
+          <div id="subnav" class="subnav" style="display:none; padding: 4px 8px 8px 10px; gap: 6px; flex-wrap: wrap"></div>
+        </nav>
 
     <div class="adm-user">
       <span class="avatar" id="userAvatar" aria-hidden="true">·</span>
@@ -484,6 +480,6 @@
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
 <script src="src/js/api.js?v=2.2.1"></script>
-<script src="src/js/admin.js?v=2.2.2"></script>
+  <script src="src/js/admin.js?v=2.2.3"></script>
 </body>
 </html>

@@ -215,27 +215,34 @@ void MainWindow::buildUi(const AppSettings &settings)
 
     // ---------------- 标签页 ----------------
     m_tabs = new QTabWidget(central);
-    m_tabs->addTab(buildOverviewPage(), QStringLiteral("总览"));
 
-    m_logPanel = new LogPanel(m_tabs);
-    m_tabs->addTab(m_logPanel, QStringLiteral("运行日志"));
+    // 信息架构（v2.3 简化）：8 个页签 -> 4 个
+    //   看板   : 总览
+    //   签到记录: 场次 + 考勤（内嵌切换）
+    //   学生   : 名单
+    //   系统   : 后台用户 + 数据库 + 运行日志 + 设置（内嵌切换）
+    m_tabs->addTab(buildOverviewPage(), QStringLiteral("看板"));
 
-    m_databasePage = new DatabaseBrowser(m_tabs);
-    m_tabs->addTab(m_databasePage, QStringLiteral("数据库"));
+    m_recordsTabs = new QTabWidget(m_tabs);
+    m_sessionsPage = new SessionsPage(m_recordsTabs);
+    m_recordsTabs->addTab(m_sessionsPage, QStringLiteral("场次"));
+    m_attendancePage = new AttendancePage(m_recordsTabs);
+    m_recordsTabs->addTab(m_attendancePage, QStringLiteral("考勤录入"));
+    m_tabs->addTab(m_recordsTabs, QStringLiteral("签到记录"));
 
     m_studentsPage = new StudentsPage(m_tabs);
     m_tabs->addTab(m_studentsPage, QStringLiteral("学生"));
 
-    m_sessionsPage = new SessionsPage(m_tabs);
-    m_tabs->addTab(m_sessionsPage, QStringLiteral("场次"));
+    m_systemTabs = new QTabWidget(m_tabs);
+    m_usersPage = new UsersPage(m_systemTabs);
+    m_systemTabs->addTab(m_usersPage, QStringLiteral("后台用户"));
+    m_databasePage = new DatabaseBrowser(m_systemTabs);
+    m_systemTabs->addTab(m_databasePage, QStringLiteral("数据库"));
+    m_logPanel = new LogPanel(m_systemTabs);
+    m_systemTabs->addTab(m_logPanel, QStringLiteral("运行日志"));
+    m_systemTabs->addTab(buildSettingsPage(), QStringLiteral("设置"));
+    m_tabs->addTab(m_systemTabs, QStringLiteral("系统"));
 
-    m_attendancePage = new AttendancePage(m_tabs);
-    m_tabs->addTab(m_attendancePage, QStringLiteral("考勤"));
-
-    m_usersPage = new UsersPage(m_tabs);
-    m_tabs->addTab(m_usersPage, QStringLiteral("用户"));
-
-    m_tabs->addTab(buildSettingsPage(), QStringLiteral("设置"));
 
     root->addWidget(m_tabs, 1);
     setCentralWidget(central);
@@ -892,7 +899,8 @@ void MainWindow::onOpenAttendance(qint64 sessionId)
 {
     m_attendancePage->reloadSessions();
     m_attendancePage->selectSession(sessionId);
-    m_tabs->setCurrentWidget(m_attendancePage);
+    m_tabs->setCurrentWidget(m_recordsTabs);
+    m_recordsTabs->setCurrentWidget(m_attendancePage);
 }
 
 } // namespace ov::ui

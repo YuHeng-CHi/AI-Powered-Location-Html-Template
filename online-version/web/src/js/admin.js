@@ -297,6 +297,16 @@
     settings: "系统设置",
   };
 
+  // 信息架构（v2.3 简化）：10 个视图收进 3 个分组
+  const VIEW_GROUPS = {
+    records: { label: "签到记录", views: ["sessions", "attendance"] },
+    system: { label: "系统", views: ["users", "io", "database", "logs", "audit", "settings"] },
+  };
+
+  function groupOf(view) {
+    return Object.keys(VIEW_GROUPS).find((key) => VIEW_GROUPS[key].views.includes(view)) || "";
+  }
+
   const VIEW_LOADERS = {
     overview: loadOverview,
     students: loadStudents,
@@ -317,9 +327,14 @@
     if (state.view === "logs" && view !== "logs") stopLogPolling();
     state.view = view;
 
+    const group = groupOf(view);
     $$("#nav button").forEach((btn) => {
-      btn.classList.toggle("active", btn.dataset.view === view);
+      const active = btn.dataset.view
+        ? btn.dataset.view === view
+        : btn.dataset.group === group;
+      btn.classList.toggle("active", active);
     });
+    renderSubnav(group, view);
     Object.keys(VIEW_TITLES).forEach((key) => {
       const section = $("view-" + key);
       if (section) section.classList.toggle("hidden", key !== view);
@@ -334,6 +349,24 @@
         showAlert("加载失败：" + errorText(err), true);
       });
     }
+  }
+
+  function renderSubnav(group, view) {
+    const bar = $("subnav");
+    if (!bar) return;
+    if (!group) {
+      bar.style.display = "none";
+      bar.innerHTML = "";
+      return;
+    }
+    const views = VIEW_GROUPS[group].views;
+    bar.style.display = "flex";
+    bar.innerHTML = views
+      .map((key) =>
+        '<button type="button" class="btn btn-sm ' +
+        (key === view ? "btn-primary" : "btn-ghost") +
+        '" data-subview="' + key + '">' + esc(VIEW_TITLES[key]) + "</button>")
+      .join("");
   }
 
   /* ---------------- 总览 ---------------- */
@@ -659,6 +692,13 @@
   }
 
   function bindStaging() {
+    const subnav = $("subnav");
+    if (subnav) {
+      subnav.addEventListener("click", (event) => {
+        const btn = event.target.closest("[data-subview]");
+        if (btn) switchView(btn.getAttribute("data-subview"));
+      });
+    }
     const refresh = $("btnStagingRefresh");
     if (refresh) refresh.addEventListener("click", () => loadStaging());
     const archive = $("btnStagingArchive");
@@ -1275,7 +1315,21 @@
 
   /* ---------------- 事件绑定 ---------------- */
   function bindEvents() {
+    // 侧边栏分组按钮：跳到该组第一个视图
+    const navEl = $("nav");
+    if (navEl) {
+      navEl.addEventListener("click", (event) => {
+        const groupBtn = event.target.closest("[data-group]");
+        if (!groupBtn) return;
+        const group = VIEW_GROUPS[groupBtn.dataset.group];
+        if (group) switchView(group.views[0]);
+      });
+    }
     $$("#nav button").forEach((btn) => {
+      if (btn.dataset.group) btn.addEventListener("click", () => {
+        const group = VIEW_GROUPS[btn.dataset.group];
+        if (group) switchView(group.views[0]);
+      });
       btn.addEventListener("click", () => switchView(btn.dataset.view));
     });
 
