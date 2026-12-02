@@ -205,11 +205,11 @@
     <!-- 数据导出（正式发布版） -->
     <section class="io reveal" style="--d: 0.38s">
       <span class="io-label">数据通道 · 服务端同步</span>
-      <button class="btn" id="btnExport">导出汇总 CSV</button>
+      <button class="btn" id="btnExport" hidden>导出汇总 CSV</button>
       <!-- 正式发布版：原先的「导入场次 CSV」是纯浏览器端预览，不会写入服务器，
            容易让人误以为数据已入库，因此下线。数据导入统一走后台管理 /admin.html。 -->
       <a class="btn ghost" id="linkAdmin" href="admin.html" target="_blank" rel="noopener" hidden>后台管理</a>
-      <button class="btn gold" id="btnReroll">刷新数据</button>
+      <button class="btn gold" id="btnReroll" hidden>刷新数据</button>
       <span class="io-msg" id="ioMsg"></span>
     </section>
 
@@ -226,6 +226,6 @@
   <script src="src/js/charts.js?v=2.2.1"></script>
   <script src="src/js/sky.js?v=2.2.1"></script>
   <script src="src/js/api.js?v=2.4.0"></script>
-  <script src="src/js/app.js?v=2.4.0"></script>
+  <script src="src/js/app.js?v=2.6.0"></script>
 </body>
 </html>

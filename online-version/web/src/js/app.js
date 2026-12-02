@@ -707,9 +707,14 @@ function bindIo() {
 
 // 「后台管理」入口只对管理员显示
 function updateAdminLink(user) {
+  const isAdmin = !!(user && user.role === "admin");
   const link = document.getElementById("linkAdmin");
-  if (!link) return;
-  link.hidden = !(user && user.role === "admin");
+  if (link) link.hidden = !isAdmin;
+  // 导出与刷新属于后台运维操作，访客不可见
+  const exportBtn = document.getElementById("btnExport");
+  if (exportBtn) exportBtn.hidden = !isAdmin;
+  const reroll = document.getElementById("btnReroll");
+  if (reroll) reroll.hidden = !isAdmin;
 }
 
 function bindLogout() {
@@ -805,23 +810,26 @@ async function boot() {
 
   // 先用缓存的用户信息填充顶栏，避免登录校验期间顶栏空白
   const cachedUser = api.getUser ? api.getUser() : null;
-  if (cachedUser) {
+  updateAdminLink(cachedUser || null);
+  if (cachedUser)
     renderTopbar(cachedUser);
-    updateAdminLink(cachedUser);
-  }
 
-  // 登录态校验：未登录 / 失效时 requireAuth 内部已跳转登录页
-  let user;
+  // 访客也能看报告：未登录时继续渲染，只是不显示后台工具
+  let user = null;
   try {
     user = await api.requireAuth();
   } catch (err) {
-    if (isUnauthorized(err)) return;
-    showFailure("无法连接服务器：" + ((err && err.message) || "网络异常") +
-      "。请确认后端已启动后刷新页面。");
-    return;
+    if (!isUnauthorized(err)) {
+      showFailure("无法连接服务器：" + ((err && err.message) || "网络异常") +
+        "。请确认后端已启动后刷新页面。");
+      return;
+    }
+    updateAdminLink(null);
   }
-  renderTopbar(user);
-  updateAdminLink(user);
+  if (user) {
+    renderTopbar(user);
+    updateAdminLink(user);
+  }
 
   // 拉取服务端报告：失败只提示，不回退演示数据
   setNetStatus(true, "正在同步…");
