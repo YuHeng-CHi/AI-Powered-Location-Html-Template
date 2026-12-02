@@ -303,6 +303,14 @@
     }
   }
 
+  function bindGuestEntry() {
+    const btn = byId("btnGuestEnter");
+    if (!btn) return;
+    btn.addEventListener("click", () => {
+      window.location.href = "index.html";
+    });
+  }
+
   function bindForm() {
     const form = byId("loginForm");
     if (!form) return;
@@ -352,7 +360,8 @@
     bindGlassSwitch();
     bindPasswordToggle();
     // bindDemoAccounts();   // 正式发布版：不提供演示账号一键填入
-    bindForm();
+    bindGuestEntry();
+  bindForm();
     prefillRemember();
 
     const redirected = await checkExistingSession();

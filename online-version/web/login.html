@@ -103,7 +103,20 @@
             <p class="auth-card-sub">教师与管理员入口</p>
           </div>
 
-          <form id="loginForm" novalidate>
+                <div class="guest-entry" style="margin-bottom:18px;text-align:center">
+        <a id="btnGuestEnter" class="btn btn-primary"
+           style="display:inline-block;width:100%;padding:14px 0;border-radius:12px;
+                  font-size:16px;font-weight:600;text-decoration:none;cursor:pointer;
+                  background:#2a9d8f;color:#fff">进入签到页</a>
+        <p style="margin:10px 0 0;font-size:13px;color:#5b748c">
+          无需登录，直接查看班级签到情况
+        </p>
+      </div>
+      <div style="display:flex;align-items:center;gap:10px;margin:0 0 14px;color:#a8bccd;font-size:12px">
+        <span style="flex:1;height:1px;background:#e3edf6"></span>管理员入口<span style="flex:1;height:1px;background:#e3edf6"></span>
+      </div>
+
+<form id="loginForm" novalidate>
             <div class="ov-field">
               <label for="username">用户名</label>
               <div class="ov-input-wrap">
@@ -257,6 +270,6 @@
 
   <script src="src/js/sky.js?v=2.2.1"></script>
   <script src="src/js/api.js?v=2.2.1"></script>
-  <script src="src/js/login.js?v=2.2.2"></script>
+  <script src="src/js/login.js?v=2.4.0"></script>
 </body>
 </html>

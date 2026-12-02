@@ -402,10 +402,8 @@ void registerPublicRoutes(Router &router, ApiContext &ctx)
     // ---------------- 报告主数据 ----------------
     router.add(QStringLiteral("GET"), QStringLiteral("/api/report"),
                [ctx](const HttpRequest &request) -> HttpResponse {
-        const ApiCaller caller = resolveCaller(ctx, request);
-        HttpResponse error;
-        if (!requireAuth(caller, &error))
-            return error;
+        // 报告页对普通访客开放（只读，不含个人信息以外内容）
+        Q_UNUSED(request);
 
         QJsonObject payload;
         QString buildError;

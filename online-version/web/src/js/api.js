@@ -74,6 +74,9 @@
   function redirectToLogin(next) {
     const safeNext = NEXT_PAGES.indexOf(next) >= 0 ? next : "index.html";
     if (window.location.pathname.endsWith("/" + LOGIN_PAGE)) return;
+    // 报告页（index）已对访客开放：未登录时静默忽略 401，不强制跳登录
+    const path = window.location.pathname;
+    if (path.endsWith("/index.html") || path === "/" ) return;
     window.location.replace(LOGIN_PAGE + "?next=" + encodeURIComponent(safeNext));
   }
 
