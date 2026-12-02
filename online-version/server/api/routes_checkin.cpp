@@ -103,6 +103,16 @@ void collectWpsFields(const QJsonValue &value, QHash<QString, QString> *out)
         if (label.isEmpty())
             label = object.value(QStringLiteral("label")).toString();
         QString answer = object.value(QStringLiteral("value")).toString();
+        if (answer.isEmpty()) {
+            // 单选/多选的值是数组，例如 ["签到"]
+            const QJsonArray values = object.value(QStringLiteral("value")).toArray();
+            for (const QJsonValue &item : values) {
+                if (item.isString() && !item.toString().trimmed().isEmpty()) {
+                    answer = item.toString();
+                    break;
+                }
+            }
+        }
         if (answer.isEmpty())
             answer = object.value(QStringLiteral("answer")).toString();
         if (answer.isEmpty())
@@ -188,9 +198,16 @@ HttpResponse handleWpsWebhook(const ApiContext &context, const HttpRequest &requ
     // WPS 探活/绑定时可能用 GET 带 ?bind_code=，也可能用 POST 发 JSON；
     // 正文也可能是 application/json 之外的格式，所以这里三重兜底。
     {
+        const QString rawBody = QString::fromUtf8(request.body);
+        // 真实答卷推送（create_answer / update_answer）里可能带着和绑定码同值的字段，
+        // 绝不能被当成 bind 请求吞掉——只认显式 bind 事件或查询串。
+        const bool answerPush = rawBody.contains(QStringLiteral("\"create_answer\""))
+            || rawBody.contains(QStringLiteral("\"update_answer\""));
         QString bindCode = request.queryValue(QStringLiteral("bind_code")).trimmed();
-        if (bindCode.isEmpty()) {
-            const QString raw = QString::fromUtf8(request.body);
+        if (answerPush)
+            bindCode.clear();
+        if (bindCode.isEmpty() && !answerPush) {
+            const QString raw = rawBody;
             const QRegularExpression jsonRe(
                 QStringLiteral("\"bind_?[Cc]ode\"\\s*:\\s*\"([^\"]+)\""));
             const QRegularExpression formRe(QStringLiteral("bind_?code=([^&\\s]+)"));
@@ -408,6 +425,8 @@ QString normalizeWpsStatus(const QString &text)
     const QString value = text.trimmed();
     // 已经是状态码就直接放过：调用链里会出现「归一化 -> 再归一化」，
     // 第二次遇到 leave/late 这类英文码时不该再走中文关键词匹配。
+    if (value.contains(QStringLiteral("签到")) && !value.contains(QStringLiteral("未签到")))
+        return value.contains(QStringLiteral("迟到")) ? QStringLiteral("late") : QStringLiteral("present");
     static const QStringList knownCodes = {
         QStringLiteral("present"), QStringLiteral("late"), QStringLiteral("early"),
         QStringLiteral("absent"),  QStringLiteral("leave")};
