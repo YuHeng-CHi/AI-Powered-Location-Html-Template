@@ -10,7 +10,7 @@
 
   const ROLE_LABELS = { admin: "管理员", student: "学生" };
   const STATUS_LABELS = {
-    present: "正常",
+    present: "已到",
     late: "迟到",
     early: "早退",
     absent: "缺勤",

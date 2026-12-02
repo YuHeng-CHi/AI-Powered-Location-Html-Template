@@ -11,9 +11,10 @@ namespace ov::ui::page {
 
 const QStringList &statusKeys()
 {
+    // 与后端/WPS 表单一致：已到 / 迟到 / 早退 / 请假 / 特殊情况 / 缺席
     static const QStringList keys = {
         QStringLiteral("present"), QStringLiteral("late"), QStringLiteral("early"),
-        QStringLiteral("absent"), QStringLiteral("leave"),
+        QStringLiteral("leave"), QStringLiteral("special"), QStringLiteral("absent"),
     };
     return keys;
 }
@@ -21,8 +22,8 @@ const QStringList &statusKeys()
 const QStringList &statusLabels()
 {
     static const QStringList labels = {
-        QStringLiteral("正常"), QStringLiteral("迟到"), QStringLiteral("早退"),
-        QStringLiteral("缺勤"), QStringLiteral("请假"),
+        QStringLiteral("已到"), QStringLiteral("迟到"), QStringLiteral("早退"),
+        QStringLiteral("请假"), QStringLiteral("特殊情况"), QStringLiteral("缺勤"),
     };
     return labels;
 }
@@ -30,7 +31,7 @@ const QStringList &statusLabels()
 int statusIndex(const QString &status)
 {
     const int index = statusKeys().indexOf(status);
-    return index < 0 ? 3 : index;
+    return index < 0 ? statusKeys().indexOf(QStringLiteral("absent")) : index;
 }
 
 QString statusLabel(const QString &status)
