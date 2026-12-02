@@ -7,6 +7,10 @@
 #include "page_common.h"
 
 #include "dialogs.h"
+
+#include "domain/checkin.h"
+#include "service/checkin_service.h"
+#include "service/integration_service.h"
 #include "theme.h"
 
 #include <QComboBox>
@@ -235,43 +239,61 @@ void AttendancePage::onSave()
 {
     if (!m_repository || m_sessionId <= 0)
         return;
-
-    QVector<QPair<qint64, QString>> updates;
-    updates.reserve(m_rows.size());
-    for (int i = 0; i < m_rows.size(); ++i) {
-        auto *combo = qobject_cast<QComboBox *>(m_table->cellWidget(i, 2));
-        if (!combo)
-            continue;
-        updates.append({m_rows.at(i).studentId, statusKeys().value(combo->currentIndex())});
-    }
-    if (updates.isEmpty()) {
+    if (m_rows.isEmpty()) {
         notify(this, QStringLiteral("无法保存"), QStringLiteral("没有可保存的考勤记录"));
         return;
     }
 
-    QString error;
-    if (!m_repository->setAttendanceBatch(m_sessionId, updates, &error)) {
-        notify(this, QStringLiteral("保存失败"), error);
-        return;
-    }
+    // 统一走 CheckinService：与控制台「流入考勤」、网页端保存是同一路径，
+    // 好处是每次保存都会写 checkin_events（审计/申诉可追溯），并复用状态校验与幂等逻辑。
+    IntegrationService integrations(*m_repository);
+    CheckinService checkin(*m_repository, integrations);
 
-    // 备注单独写：状态用批量更新，备注逐条覆盖
+    const qint64 stamp = QDateTime::currentMSecsSinceEpoch();
+    QString error;
+    int saved = 0;
     for (int i = 0; i < m_rows.size(); ++i) {
-        auto *noteEdit = qobject_cast<QLineEdit *>(m_table->cellWidget(i, 3));
-        if (!noteEdit)
+        auto *combo = qobject_cast<QComboBox *>(m_table->cellWidget(i, 2));
+        if (!combo)
             continue;
-        if (!m_repository->setAttendanceNote(m_sessionId, m_rows.at(i).studentId,
-                                             noteEdit->text().trimmed(), &error)) {
+        const AttendanceRow &row = m_rows.at(i);
+        const QString status = statusKeys().value(combo->currentIndex());
+
+        checkin::Request request;
+        request.channel = checkin::Channel::Manual;
+        request.sessionId = m_sessionId;
+        request.studentNo = row.studentNo;
+        request.status = status;
+        request.force = true;   // 控制台是权威操作，不受打卡时间窗限制
+        request.idempotencyKey = QStringLiteral("console-att-%1-%2-%3-%4")
+                                     .arg(m_sessionId)
+                                     .arg(row.studentNo, status)
+                                     .arg(stamp);
+        QJsonObject evidence;
+        evidence.insert(QStringLiteral("source"), QStringLiteral("console"));
+        request.evidence = evidence;
+
+        const checkin::Result result =
+            checkin.submit(request, QStringLiteral("console"), QStringLiteral("local"));
+        if (result.outcome == checkin::Outcome::Rejected) {
+            notify(this, QStringLiteral("保存失败"),
+                   QStringLiteral("%1：%2").arg(row.name, result.message));
+            return;
+        }
+        ++saved;
+
+        // 备注与状态分开存：状态走服务，备注是展示层附加信息
+        auto *noteEdit = qobject_cast<QLineEdit *>(m_table->cellWidget(i, 3));
+        if (noteEdit
+            && !m_repository->setAttendanceNote(m_sessionId, row.studentId,
+                                                noteEdit->text().trimmed(), &error)) {
             notify(this, QStringLiteral("备注保存失败"), error);
             return;
         }
     }
 
-    // 保存后按统计重算的结果刷新提示，并把下拉框重新对齐数据库
     loadAttendance(m_sessionId);
     notify(this, QStringLiteral("已保存"),
-           QStringLiteral("考勤已写入，场次统计已自动重算"));
+           QStringLiteral("考勤已写入 %1 人，场次统计已自动重算").arg(saved));
 }
-
-
 } // namespace ov::ui
