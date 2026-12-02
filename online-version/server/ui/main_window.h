@@ -70,8 +70,6 @@ private:
     QWidget *m_wpsPage = nullptr;
     void wireController();
     void refreshAllPages();
-    /// 关窗口/退出前先停隧道，避免 cpolar 残留进程
-    void closeEvent(QCloseEvent *event) override;
     QString serviceUrl() const;
 
     AppPaths m_paths;
