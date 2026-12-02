@@ -1,4 +1,9 @@
-﻿#include "checkin_service.h"
+﻿// ============================================================
+// service/checkin_service.cpp
+// 职责：签到用例：幂等键、状态规范化、写入考勤并记录事件
+// 约定：入参做校验，失败返回领域结果/错误信息，不抛异常跨越层
+// ============================================================
+#include "checkin_service.h"
 
 #include "auth/password.h"
 #include "core/logging.h"

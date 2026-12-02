@@ -1,3 +1,8 @@
+// ============================================================
+// db/repository_sessions.cpp
+// 职责：仓储实现：sessions 的读写 SQL
+// 约定：所有用户输入走 addBindValue；动态表名/列名必须先过白名单再 quoteIdentifier
+// ============================================================
 #include "repository.h"
 #include "repository_detail.h"
 

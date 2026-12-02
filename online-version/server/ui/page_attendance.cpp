@@ -1,3 +1,8 @@
+// ============================================================
+// ui/page_attendance.cpp
+// 职责：Qt 页面：attendance 标签页
+// 约定：桌面端直接调用 Repository/Service，不经过 HTTP 接口
+// ============================================================
 #include "data_pages.h"
 #include "page_common.h"
 

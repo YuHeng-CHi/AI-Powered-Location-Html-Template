@@ -1,3 +1,8 @@
+// ============================================================
+// db/repository_wpsforms.cpp
+// 职责：仓储实现：wpsforms 的读写 SQL
+// 约定：所有用户输入走 addBindValue；动态表名/列名必须先过白名单再 quoteIdentifier
+// ============================================================
 #include "db/repository.h"
 
 #include "db/database.h"

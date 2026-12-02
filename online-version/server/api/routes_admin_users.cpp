@@ -1,3 +1,14 @@
+// ============================================================
+// api/routes_admin_users.cpp
+// 职责：接口分组：admin_users 相关端点（响应走协议 v2 包络）
+// 接口：
+//   GET /api/admin/users
+//   POST /api/admin/users
+//   PATCH /api/admin/users/:id
+//   POST /api/admin/users/:id/password
+//   DELETE /api/admin/users/:id
+// 约定：响应统一走 api::ok / api::fail（{ok,data,error}）；管理端接口需 requireAdmin
+// ============================================================
 #include "routes.h"
 
 #include "api_common.h"

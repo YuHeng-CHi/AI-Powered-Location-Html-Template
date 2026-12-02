@@ -1,3 +1,8 @@
+// ============================================================
+// ui/main_window.cpp
+// 职责：Qt 主窗口：五个标签页装配、WPS 隧道控制、暂存池与流入考勤
+// 约定：桌面端直接调用 Repository/Service，不经过 HTTP 接口
+// ============================================================
 #include "service/integration_service.h"
 #include "service/checkin_service.h"
 #include "main_window.h"

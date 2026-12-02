@@ -1,3 +1,23 @@
+// ============================================================
+// api/routes_public.cpp
+// 职责：接口分组：public 相关端点（响应走协议 v2 包络）
+// 接口：
+//   GET /api/health
+//   POST /api/auth/access
+//   POST /api/auth/login
+//   GET /api/auth/students
+//   POST /api/auth/register
+//   GET /api/auth/me
+//   POST /api/auth/logout
+//   POST /api/auth/password
+//   GET /api/report
+//   GET /api/report/sessions
+//   GET /api/report/students
+//   GET /api/export/sessions.csv
+//   GET /api/export/students.csv
+//   GET /api/export/report.csv
+// 约定：响应统一走 api::ok / api::fail（{ok,data,error}）；管理端接口需 requireAdmin
+// ============================================================
 #include <QCryptographicHash>
 #include "routes.h"
 

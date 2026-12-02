@@ -1,3 +1,21 @@
+// ============================================================
+// api/routes_admin_data.cpp
+// 职责：接口分组：admin_data 相关端点（响应走协议 v2 包络）
+// 接口：
+//   GET /api/admin/students
+//   POST /api/admin/students
+//   PATCH /api/admin/students/:id
+//   DELETE /api/admin/students/:id
+//   GET /api/admin/sessions
+//   POST /api/admin/sessions
+//   PATCH /api/admin/sessions/:id
+//   DELETE /api/admin/sessions/:id
+//   GET /api/admin/sessions/:id/attendance
+//   PUT /api/admin/sessions/:id/attendance
+//   GET /api/admin/sessions/:id/seats
+//   PUT /api/admin/sessions/:id/seats
+// 约定：响应统一走 api::ok / api::fail（{ok,data,error}）；管理端接口需 requireAdmin
+// ============================================================
 #include "routes.h"
 
 #include "api_common.h"

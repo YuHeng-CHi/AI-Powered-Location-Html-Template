@@ -1,3 +1,24 @@
+// ============================================================
+// api/routes_admin_ops.cpp
+// 职责：接口分组：admin_ops 相关端点（响应走协议 v2 包络）
+// 接口：
+//   GET /api/admin/overview
+//   GET /api/admin/logs
+//   GET /api/admin/audit
+//   GET /api/admin/db/tables
+//   GET /api/admin/db/tables/:name
+//   POST /api/admin/db/query
+//   GET /api/admin/settings
+//   PUT /api/admin/settings
+//   POST /api/admin/import/students
+//   POST /api/admin/import/sessions
+//   GET /api/admin/export/attendance.csv
+//   GET /api/admin/export/users.csv
+//   GET /api/admin/export/audit.csv
+//   POST /api/admin/backup
+//   …等 16 个端点
+// 约定：响应统一走 api::ok / api::fail（{ok,data,error}）；管理端接口需 requireAdmin
+// ============================================================
 #include "routes.h"
 
 #include "api_common.h"

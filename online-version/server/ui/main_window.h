@@ -1,4 +1,9 @@
-﻿#pragma once
+﻿// ============================================================
+// ui/main_window.h
+// 职责：Qt 桌面控制台：页面与主窗口装配（不直接处理 HTTP）
+// 约定：桌面端直接调用 Repository/Service，不经过 HTTP 接口
+// ============================================================
+#pragma once
 
 #include "domain/models.h"
 #include "core/config.h"

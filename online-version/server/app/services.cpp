@@ -1,4 +1,8 @@
-﻿#include "services.h"
+﻿// ============================================================
+// app/services.cpp
+// 职责：应用装配：启动参数、依赖注入、生命周期
+// ============================================================
+#include "services.h"
 
 #include "auth/session.h"
 #include "db/database.h"

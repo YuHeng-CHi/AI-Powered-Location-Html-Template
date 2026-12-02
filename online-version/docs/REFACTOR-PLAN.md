@@ -159,7 +159,7 @@ INTEGRATION_INVALID_TOKEN INTERNAL_ERROR
 | S2 | 前端 core/entries 结构 | 已完成 | `core/{dom,format,http}.js` + 三页单入口（admin.html 已修正为真正走模块） |
 | S3 | API 包络统一 | 已完成 | 全部业务接口 `{ok,data,error}`；登录/注册因 Set-Cookie 保留平铺；测试与脚本已适配 |
 | S4 | 大文件拆分 | 已完成 | 后端 `routes_checkin.cpp` 1718 → 220（+rooms 457 / wps 652 / helpers）；前端 `admin.js` 1714 → 1496（弹窗与工具并入 `features/admin/util.js`） |
-| S5 | 注释与命名统一 | 待开始 | 逐步补齐文件头与契约注释 |
+| S5 | 注释与命名统一 | 已完成 | 后端 103 个文件补齐「职责/接口/约定」文件头（routes 自动列端点）；前端 7 个模块补职责头 |
 
 ### 已知例外与后续
 

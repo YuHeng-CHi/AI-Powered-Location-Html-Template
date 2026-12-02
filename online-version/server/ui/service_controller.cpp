@@ -1,3 +1,8 @@
+// ============================================================
+// ui/service_controller.cpp
+// 职责：业务用例实现
+// 约定：桌面端直接调用 Repository/Service，不经过 HTTP 接口
+// ============================================================
 #include "service_controller.h"
 
 #include "app/server_thread.h"
