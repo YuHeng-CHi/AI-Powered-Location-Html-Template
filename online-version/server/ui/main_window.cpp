@@ -905,13 +905,15 @@ void MainWindow::copyWpsPath(qint64 id)
     if (!repository->wpsFormById(id, &form, &error))
         return;
     const QString path = QStringLiteral("/api/integrations/wps/webhook/") + form.token;
-    const QString full = m_wpsBase.isEmpty() ? path : m_wpsBase + path;
+    const QString full = (m_wpsBase.isEmpty() ? path : m_wpsBase + path)
+        + QStringLiteral("?bind_code=");
     QGuiApplication::clipboard()->setText(full);
     notify(this, m_wpsBase.isEmpty() ? QStringLiteral("已复制路径（通道未启动）")
                                      : QStringLiteral("推送地址已复制"),
            m_wpsBase.isEmpty()
                ? QStringLiteral("先点「启动通道」，再复制一次就是完整地址：\n\n%1").arg(path)
-               : QStringLiteral("填到 WPS 表单 → 设置 → 数据推送：\n\n%1").arg(full));
+               : QStringLiteral("填到 WPS 表单 → 设置 → 数据推送（= 后补上 WPS 弹窗里的数字）：\n\n%1")
+                     .arg(full));
 }
 
 void MainWindow::deleteWpsFormRow(qint64 id)
@@ -966,11 +968,14 @@ void MainWindow::onAddWpsForm()
     repository->setSetting(QStringLiteral("wps.publicBase"), m_wpsBase, &error);
 
     const QString path = QStringLiteral("/api/integrations/wps/webhook/") + token;
-    const QString full = m_wpsBase + path;
+    // WPS 绑定校验要把 bind_code 放在查询串末尾，这里预置好占位
+    const QString full = m_wpsBase + path + QStringLiteral("?bind_code=");
     QGuiApplication::clipboard()->setText(full);
     refreshWpsForms();
     notify(this, QStringLiteral("表单已就绪，推送地址已复制"),
-           QStringLiteral("粘到 WPS 表单 → 设置 → 数据推送：\n\n%1").arg(full));
+           QStringLiteral("粘到 WPS 表单 → 设置 → 数据推送。\n\n"
+                          "注意：= 后面补上弹窗里显示的那串数字（bind_code）再点「校验并绑定」：\n\n%1")
+               .arg(full));
 }
 
 
