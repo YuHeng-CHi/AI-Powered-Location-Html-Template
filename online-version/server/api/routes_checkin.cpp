@@ -318,16 +318,42 @@ HttpResponse handleWpsWebhook(const ApiContext &context, const HttpRequest &requ
             QStringLiteral("已到"), QStringLiteral("迟到"), QStringLiteral("早退"),
             QStringLiteral("请假"), QStringLiteral("缺勤"), QStringLiteral("正常"),
             QStringLiteral("出席"), QStringLiteral("未到")};
-        for (auto it = fields.constBegin(); it != fields.constEnd(); ++it) {
-            const QString value = it.value().trimmed();
-            if (value.isEmpty() || statusWords.contains(value))
+        // 技术字段（qid/type/title/rid…）绝不能被当成打卡人
+        static const QStringList technicalKeys = {
+            QStringLiteral("qid"), QStringLiteral("type"), QStringLiteral("title"),
+            QStringLiteral("event"), QStringLiteral("version"), QStringLiteral("rid"),
+            QStringLiteral("formid"), QStringLiteral("creatorid"), QStringLiteral("creatorname"),
+            QStringLiteral("aid"), QStringLiteral("label"), QStringLiteral("name"),
+            QStringLiteral("value"), QStringLiteral("answer"), QStringLiteral("content"),
+            QStringLiteral("text")};
+        const auto usable = [&](const QString &key, const QString &value) {
+            if (value.trimmed().isEmpty() || statusWords.contains(value.trimmed()))
+                return false;
+            if (technicalKeys.contains(key.toLower()))
+                return false;
+            if (key.contains(QStringLiteral("状态")) || key.contains(QStringLiteral("考勤")))
+                return false;
+            return true;
+        };
+        // 第一轮：优先挑能解析成学生的值（纯数字学号或名单里的姓名）
+        for (auto it = fields.constBegin(); it != fields.constEnd() && person.isEmpty(); ++it) {
+            if (!usable(it.key(), it.value()))
                 continue;
-            if (it.key().contains(QStringLiteral("状态")) || it.key().contains(QStringLiteral("考勤")))
-                continue;
-            person = value;
-            qInfo().noquote() << "wps webhook: 字段名未识别，暂用第一个非状态值作为打卡人：" << value;
-            break;
+            QString reason;
+            if (!resolvePersonToStudentNo(context, it.value(), &reason).isEmpty())
+                person = it.value().trimmed();
         }
+        // 第二轮：实在认不出，取第一个看起来像人名的值，留待人工认领
+        if (person.isEmpty()) {
+            for (auto it = fields.constBegin(); it != fields.constEnd(); ++it) {
+                if (!usable(it.key(), it.value()))
+                    continue;
+                person = it.value().trimmed();
+                break;
+            }
+        }
+        if (!person.isEmpty())
+            qInfo().noquote() << "wps webhook: 字段名未识别，暂用该值作为打卡人：" << person;
     }
     if (person.isEmpty()) {
         qWarning().noquote() << "wps webhook: 推送里找不到任何可用字段，原始报文："
