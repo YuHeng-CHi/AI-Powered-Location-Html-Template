@@ -247,22 +247,20 @@ HttpResponse handleWpsWebhook(const ApiContext &context, const HttpRequest &requ
     QString formError;
     bool hasForm = context.repository->wpsFormByToken(providedToken, &boundForm, &formError);
     if (!hasForm) {
-        // 令牌对不上（老地址/旧令牌）但系统里只有一张表单时，归到它，
-        // 避免记录变成「谁都不属于」的孤儿数据
+        // 令牌必须匹配：要么是某张表单的令牌，要么是升级前的全局令牌
+        const QString legacy = context.repository->setting(QStringLiteral("wps.webhookToken"));
+        const bool legacyOk = !legacy.isEmpty() && providedToken == legacy;
+        if (!legacyOk) {
+            return HttpResponse::error(401, QStringLiteral("invalid_token"),
+                                       QStringLiteral("回调令牌不匹配"));
+        }
+        // 旧全局令牌：系统只有一张表单时归给它，避免产生孤儿数据
         QVector<WpsFormRow> allForms;
         if (context.repository->listWpsForms(&allForms, &formError) && allForms.size() == 1) {
             boundForm = allForms.first();
             hasForm = true;
-            qInfo().noquote() << QStringLiteral("wps webhook: 令牌未匹配，已归到唯一表单 #%1")
+            qInfo().noquote() << QStringLiteral("wps webhook: 旧全局令牌，归到唯一表单 #%1")
                                      .arg(boundForm.id);
-        }
-    }
-    if (!hasForm) {
-        // 兼容升级前的全局令牌
-        const QString legacy = context.repository->setting(QStringLiteral("wps.webhookToken"));
-        if (providedToken != legacy) {
-            return HttpResponse::error(401, QStringLiteral("invalid_token"),
-                                       QStringLiteral("回调令牌不匹配"));
         }
     }
 

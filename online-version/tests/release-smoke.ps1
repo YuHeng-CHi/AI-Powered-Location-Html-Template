@@ -188,7 +188,7 @@ try {
     Check '报告含 meta 与学生' ([bool]$report.meta -and $report.students.Count -gt 0)
     $rosterSize = $report.students.Count
     Check '报告学生数 = 名单人数' ($rosterSize -gt 0) ('Count=' + $rosterSize)
-    Check '报告场次统计自洽' (-not ($report.sessions | Where-Object { ($_.present + $_.late + $_.early + $_.absent + $_.leave) -ne $_.total }))
+    Check '报告场次统计自洽' (-not ($report.sessions | Where-Object { ($_.present + $_.late + $_.early + $_.absent + $_.leave + ($_.special | ForEach-Object { if ($_) { $_ } else { 0 } })) -ne $_.total }))
     Write-Host ''
     Write-Host '-- 后台：概览与学生 CRUD --' -ForegroundColor Cyan
     $ov = Invoke-ApiJson '/api/admin/overview' 'GET' $null $adminToken
