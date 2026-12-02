@@ -1303,10 +1303,20 @@ void registerCheckinRoutes(Router &router, ApiContext &context)
 
         const bool onlyPending = request.queryValue(QStringLiteral("only")) != QLatin1String("all");
         const int limit = request.queryValue(QStringLiteral("limit")).toInt();
+        const qint64 formFilter =
+            request.queryValue(QStringLiteral("formId")).toLongLong();
         QVector<StagingRow> rows;
         QString dbError;
         if (!context.repository->listStaging(limit > 0 ? limit : 100, onlyPending, &rows, &dbError))
             return internalError(dbError);
+        if (formFilter > 0) {
+            QVector<StagingRow> filtered;
+            for (const StagingRow &row : rows) {
+                if (row.formId == formFilter)
+                    filtered.append(row);
+            }
+            rows = filtered;
+        }
 
         QJsonArray items;
         for (const StagingRow &row : rows) {
@@ -1424,6 +1434,110 @@ void registerCheckinRoutes(Router &router, ApiContext &context)
         recordAudit(context, request, caller, QStringLiteral("staging.delete"),
                     QStringLiteral("删除暂存记录 #%1").arg(id));
         return jsonOk();
+    });
+
+    // 人工审核后流入考勤：由审核员手填「打卡人信息 + 状态」，保证数据正确
+    router.add(QStringLiteral("POST"), QStringLiteral("/api/admin/staging/:id/admit"),
+               [context](const HttpRequest &request) -> HttpResponse {
+        const ApiCaller caller = resolveCaller(context, request);
+        HttpResponse error;
+        if (!requireAdmin(caller, &error))
+            return error;
+
+        const qint64 id = parseIdParam(request);
+        if (id < 0)
+            return badRequest(QStringLiteral("记录 id 无效"));
+
+        QJsonObject body;
+        if (!parseJsonObject(request, &body, &error))
+            return error;
+
+        StagingRow staged;
+        QString dbError;
+        if (!context.repository->stagingById(id, &staged, &dbError))
+            return notFoundResponse(QStringLiteral("暂存记录不存在"));
+
+        // 审核员填写的打卡人信息（学号或姓名）
+        const QString person = body.value(QStringLiteral("person")).toString().trimmed();
+        const QString statusWord = body.value(QStringLiteral("status")).toString().trimmed();
+        const QString note = body.value(QStringLiteral("note")).toString().trimmed();
+        if (person.isEmpty())
+            return badRequest(QStringLiteral("请填写签到人信息（学号或姓名）"));
+        if (statusWord.isEmpty())
+            return badRequest(QStringLiteral("请选择状态"));
+
+        // 解析学生
+        QString studentNo = person;
+        StudentRow student;
+        static const QRegularExpression digits(QStringLiteral("^[0-9]{6,}$"));
+        if (!digits.match(person).hasMatch()) {
+            QVector<StudentRow> students;
+            context.repository->listStudents(QString(), &students, &dbError);
+            QString matchedNo;
+            int hits = 0;
+            for (const StudentRow &row : students) {
+                if (row.name.trimmed() == person.simplified()) {
+                    ++hits;
+                    matchedNo = row.studentNo;
+                }
+            }
+            if (hits == 0)
+                return badRequest(QStringLiteral("名单里没有「%1」").arg(person));
+            if (hits > 1)
+                return badRequest(QStringLiteral("重名，请改填学号"));
+            studentNo = matchedNo;
+        }
+        if (!context.repository->studentByNo(studentNo, &student, &dbError))
+            return badRequest(QStringLiteral("学号 %1 不在名单里").arg(studentNo));
+
+        // 场次：优先用请求指定，其次用该表单的定向场次
+        qint64 sessionId = static_cast<qint64>(body.value(QStringLiteral("sessionId")).toDouble());
+        if (sessionId <= 0 && staged.formId > 0) {
+            WpsFormRow form;
+            if (context.repository->wpsFormById(staged.formId, &form, &dbError))
+                sessionId = form.targetSessionId;
+        }
+        if (sessionId <= 0)
+            return badRequest(QStringLiteral("请先选择要流入的场次"));
+
+        checkin::Request checkinRequest;
+        checkinRequest.channel = checkin::Channel::Wps;
+        checkinRequest.sessionId = sessionId;
+        checkinRequest.studentNo = studentNo;
+        checkinRequest.status = statusWord;
+        checkinRequest.force = true;
+        checkinRequest.idempotencyKey =
+            QStringLiteral("wps-admit-%1-%2").arg(sessionId).arg(student.studentNo);
+        QJsonObject evidence;
+        evidence.insert(QStringLiteral("source"), QStringLiteral("staging-admit"));
+        evidence.insert(QStringLiteral("stagedId"), id);
+        evidence.insert(QStringLiteral("rawPerson"), staged.person);
+        if (!note.isEmpty())
+            evidence.insert(QStringLiteral("note"), note);
+        checkinRequest.evidence = evidence;
+
+        const checkin::Result result =
+            context.checkin->submit(checkinRequest, caller.describe(), request.peerAddress);
+        if (result.outcome == checkin::Outcome::Rejected)
+            return HttpResponse::error(422, QStringLiteral("checkin_rejected"), result.message);
+
+        QVector<qint64> ids{id};
+        context.repository->markStagingArchived(ids, sessionId, &dbError);
+
+        recordAudit(context, request, caller, QStringLiteral("staging.admit"),
+                    QStringLiteral("暂存 #%1 流入考勤：%2 %3")
+                        .arg(id).arg(student.name, statusWord));
+
+        QJsonObject payload;
+        payload.insert(QStringLiteral("ok"), true);
+        payload.insert(QStringLiteral("studentNo"), student.studentNo);
+        payload.insert(QStringLiteral("studentName"), student.name);
+        payload.insert(QStringLiteral("status"), statusWord);
+        payload.insert(QStringLiteral("sessionId"), QJsonValue(sessionId));
+        payload.insert(QStringLiteral("duplicate"),
+                       result.outcome == checkin::Outcome::Duplicate);
+        payload.insert(QStringLiteral("message"), result.message);
+        return jsonOk(payload);
     });
 
     router.add(QStringLiteral("POST"), QStringLiteral("/api/admin/staging/clear"),
