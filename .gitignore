@@ -183,3 +183,6 @@ online-version/demo/*.db-shm
 
 # 仓库根的临时目录（脚本日志等）
 tests/tmp/
+
+# 重构前的源码备份包
+online-version-backups/
