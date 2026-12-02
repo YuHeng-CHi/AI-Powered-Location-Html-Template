@@ -20,7 +20,7 @@ param(
 $ErrorActionPreference = 'Stop'
 try { chcp 65001 | Out-Null; [Console]::OutputEncoding = [System.Text.Encoding]::UTF8 } catch { }
 
-if (-not $Root) { $Root = Split-Path (Split-Path $PSScriptRoot -Parent) -Parent }
+if (-not $Root) { $Root = Split-Path $PSScriptRoot -Parent }
 $serverExe = Join-Path $Root 'build\attendance_server.exe'
 
 if ($Stop) {

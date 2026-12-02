@@ -180,3 +180,6 @@ online-version/web/demo/
 online-version/demo/*.db
 online-version/demo/*.db-wal
 online-version/demo/*.db-shm
+
+# 仓库根的临时目录（脚本日志等）
+tests/tmp/

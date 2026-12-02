@@ -23,7 +23,7 @@ param(
 $ErrorActionPreference = 'Stop'
 try { chcp 65001 | Out-Null; [Console]::OutputEncoding = [System.Text.Encoding]::UTF8 } catch { }
 
-$root = Split-Path (Split-Path $PSScriptRoot -Parent) -Parent
+$root = Split-Path $PSScriptRoot -Parent
 $template = Join-Path $root 'docs\wps-form-template.csv'
 
 $lines = @(
