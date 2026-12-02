@@ -50,9 +50,11 @@ public:
     bool sessionById(qint64 id, SessionRow *out, QString *error) const;
     bool sessionByDate(const QString &isoDate, SessionRow *out, QString *error) const;
     bool latestSession(SessionRow *out, bool *found, QString *error) const;
-    /// 新建场次：按当前名单全勤初始化统计与考勤明细（同名日期已存在则失败）。
+    /// 新建场次（同名日期已存在则失败）。
+    /// initialStatus 决定明细的初始状态：present=默认全勤（手动点名），
+    /// absent=默认全部未到（按签到/表单回填）。传空则按 present 处理。
     bool createSession(const QString &date, const QString &course, const QString &avgTime,
-                       SessionRow *created, QString *error);
+                       const QString &initialStatus, SessionRow *created, QString *error);
     bool updateSession(const SessionRow &row, QString *error);
     bool deleteSession(qint64 id, QString *error);
     /// 依据 attendance_records 反算 total/present/late/early/absent/leave/rate。

@@ -110,7 +110,7 @@ bool Repository::latestSession(SessionRow *out, bool *found, QString *error) con
 }
 
 bool Repository::createSession(const QString &date, const QString &course, const QString &avgTime,
-                               SessionRow *created, QString *error)
+                               const QString &initialStatus, SessionRow *created, QString *error)
 {
     const QDate parsed = QDate::fromString(date.trimmed(), Qt::ISODate);
     if (!parsed.isValid()) {
@@ -139,15 +139,25 @@ bool Repository::createSession(const QString &date, const QString &course, const
         return false;
     }
 
+    // 初始状态：present=默认全勤（课上点名，事后改人）；absent=默认全部未到（按签到回填）
+    const QString seedStatus =
+        initialStatus == QLatin1String("absent") ? QStringLiteral("absent")
+                                                 : QStringLiteral("present");
+    const int presentCount = seedStatus == QLatin1String("present") ? rosterSize : 0;
+    const int absentCount = seedStatus == QLatin1String("present") ? 0 : rosterSize;
+    const int seedRate = rosterSize > 0 ? presentCount * 100 / rosterSize : 0;
+
     QSqlQuery insert(database);
     insert.prepare(QStringLiteral(
         "INSERT INTO checkin_sessions "
         "(date, course, total, present, late, early, absent, leave_count, rate, avg_time, "
-        " weekday, realtime) VALUES (?, ?, ?, ?, 0, 0, 0, 0, 100, ?, ?, 0)"));
+        " weekday, realtime) VALUES (?, ?, ?, ?, 0, 0, ?, 0, ?, ?, ?, 0)"));
     insert.addBindValue(parsed.toString(Qt::ISODate));
     insert.addBindValue(course.trimmed());
     insert.addBindValue(rosterSize);
-    insert.addBindValue(rosterSize);
+    insert.addBindValue(presentCount);
+    insert.addBindValue(absentCount);
+    insert.addBindValue(seedRate);
     insert.addBindValue(nonNull(avgTime.trimmed()));
     insert.addBindValue(weekdayFromIsoDate(parsed.toString(Qt::ISODate)));
     if (!insert.exec()) {
@@ -160,8 +170,9 @@ bool Repository::createSession(const QString &date, const QString &course, const
     QSqlQuery fill(database);
     fill.prepare(QStringLiteral(
         "INSERT INTO attendance_records (session_id, student_id, status) "
-        "SELECT ?, id, 'present' FROM students"));
+        "SELECT ?, id, ? FROM students"));
     fill.addBindValue(sessionId);
+    fill.addBindValue(seedStatus);
     if (!fill.exec()) {
         database.rollback();
         setError(error, QStringLiteral("初始化考勤明细失败："), fill);

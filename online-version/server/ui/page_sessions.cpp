@@ -138,8 +138,13 @@ void SessionsPage::onAdd()
         return;
 
     const QString today = QDate::currentDate().toString(Qt::ISODate);
-    FormDialog dialog(QStringLiteral("新建场次"),
-                      QStringLiteral("新建后按当前名单默认全勤，随后到「考勤录入」逐人调整"), {
+    // 默认初始状态由设置决定：present=默认全勤（手动点名），absent=全部未到（按签到回填）
+    const QString seedStatus = m_repository->setting(QStringLiteral("session.defaultStatus"),
+                                                      QStringLiteral("present"));
+    const QString hint = seedStatus == QLatin1String("absent")
+        ? QStringLiteral("新场次将把全班记为「未到」，之后由签到/表单回填")
+        : QStringLiteral("新建后按当前名单默认全勤，随后到「考勤录入」逐人调整");
+    FormDialog dialog(QStringLiteral("新建场次"), hint, {
                           {QStringLiteral("date"), QStringLiteral("日期"), today,
                            QStringLiteral("yyyy-MM-dd")},
                           {QStringLiteral("course"), QStringLiteral("课程"), QString(),
@@ -153,8 +158,8 @@ void SessionsPage::onAdd()
         QString error;
         if (!m_repository->createSession(dialog.value(QStringLiteral("date")),
                                          dialog.value(QStringLiteral("course")),
-                                         dialog.value(QStringLiteral("avgTime")), &created,
-                                         &error)) {
+                                         dialog.value(QStringLiteral("avgTime")), seedStatus,
+                                         &created, &error)) {
             dialog.setError(error);
             continue;
         }

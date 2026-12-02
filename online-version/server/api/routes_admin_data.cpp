@@ -171,10 +171,14 @@ void registerAdminDataRoutes(Router &router, ApiContext &context)
 
         SessionRow created;
         QString dbError;
+        const QString seedStatus =
+            body.value(QStringLiteral("defaultStatus")).toString(
+                context.repository->setting(QStringLiteral("session.defaultStatus"),
+                                            QStringLiteral("present")));
         if (!context.repository->createSession(body.value(QStringLiteral("date")).toString().trimmed(),
                                                body.value(QStringLiteral("course")).toString().trimmed(),
                                                body.value(QStringLiteral("avgTime")).toString().trimmed(),
-                                               &created, &dbError)) {
+                                               seedStatus, &created, &dbError)) {
             return conflictResponse(dbError);
         }
 

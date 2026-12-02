@@ -376,6 +376,16 @@ QWidget *MainWindow::buildSettingsPage()
     addField(QStringLiteral("默认课程"), &m_classCourse);
     addField(QStringLiteral("接龙说明"), &m_classTimeLabel);
 
+    auto *seedRow = new QHBoxLayout;
+    auto *seedName = new QLabel(QStringLiteral("新建场次初始状态"), classBox);
+    seedName->setFixedWidth(88);
+    m_seedStatusBox = new QComboBox(classBox);
+    m_seedStatusBox->addItem(QStringLiteral("全部已到（手动点名）"), QStringLiteral("present"));
+    m_seedStatusBox->addItem(QStringLiteral("全部未到（按签到回填）"), QStringLiteral("absent"));
+    seedRow->addWidget(seedName);
+    seedRow->addWidget(m_seedStatusBox, 1);
+    classLayout->addLayout(seedRow);
+
     auto *saveBtn = new QPushButton(QStringLiteral("保存设置"), classBox);
     saveBtn->setObjectName(QStringLiteral("primary"));
     classLayout->addWidget(saveBtn, 0, Qt::AlignLeft);
@@ -526,6 +536,11 @@ void MainWindow::refreshAllPages()
             m_classCourse->setText(repository->setting(QStringLiteral("class.course")));
         if (m_classTimeLabel)
             m_classTimeLabel->setText(repository->setting(QStringLiteral("class.timeLabel")));
+        if (m_seedStatusBox) {
+            const QString seed = repository->setting(QStringLiteral("session.defaultStatus"),
+                                                     QStringLiteral("present"));
+            m_seedStatusBox->setCurrentIndex(seed == QLatin1String("absent") ? 1 : 0);
+        }
     }
     onRefreshOverview();
 }
@@ -860,6 +875,8 @@ void MainWindow::onSaveSettings()
         {QStringLiteral("class.term"), m_classTerm->text().trimmed()},
         {QStringLiteral("class.course"), m_classCourse->text().trimmed()},
         {QStringLiteral("class.timeLabel"), m_classTimeLabel->text().trimmed()},
+        {QStringLiteral("session.defaultStatus"),
+         m_seedStatusBox ? m_seedStatusBox->currentData().toString() : QStringLiteral("present")},
     };
     for (const auto &item : items) {
         if (!repository->setSetting(item.first, item.second, &error)) {

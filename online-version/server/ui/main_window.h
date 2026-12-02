@@ -94,6 +94,7 @@ private:
     QLineEdit *m_classCourse = nullptr;
     QLineEdit *m_classTimeLabel = nullptr;
     QComboBox *m_siteModeBox = nullptr;
+    QComboBox *m_seedStatusBox = nullptr;
 
     // WPS 表单推送（cpolar 隧道）
     QProcess *m_tunnel = nullptr;

@@ -179,7 +179,7 @@ HttpResponse handleWpsWebhook(const ApiContext &context, const HttpRequest &requ
     qInfo().noquote() << QStringLiteral("wps webhook: %1 %2 ct=%3 body=%4")
                              .arg(request.method, request.path,
                                   request.header(QStringLiteral("content-type")))
-                             .arg(QString::fromUtf8(request.body).left(300));
+                             .arg(QString::fromUtf8(request.body).left(1500));
 
     // ---- 绑定校验（放在最前面，且不依赖 JSON 解析）----
     // WPS 探活/绑定时可能用 GET 带 ?bind_code=，也可能用 POST 发 JSON；
