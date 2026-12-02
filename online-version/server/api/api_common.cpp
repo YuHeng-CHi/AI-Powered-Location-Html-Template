@@ -28,6 +28,13 @@ HttpResponse ok(const QJsonObject &data)
     return HttpResponse::json(200, payload);
 }
 
+HttpResponse okDual(const QJsonObject &payload)
+{
+    QJsonObject merged = payload;
+    merged.insert(QStringLiteral("data"), payload);
+    return jsonOk(merged);
+}
+
 HttpResponse fail(int status, const QString &code, const QString &message)
 {
     QJsonObject error;

@@ -117,9 +117,29 @@
       notifyUnauthorized();
     }
 
+    // 协议 v2 兼容：/api/** 可能返回 { ok, data, error } 包络，
+    // 也可能仍是旧平铺字段；这里统一合并成「顶层可直接取字段」的形状。
+    if (data && typeof data === "object" && typeof data.ok === "boolean"
+        && Object.prototype.hasOwnProperty.call(data, "data")) {
+      const errorObj = data.error;
+      if (data.ok === false) {
+        const code = typeof errorObj === "string" ? errorObj : (errorObj && errorObj.code) || "request_failed";
+        const message = (errorObj && errorObj.message) || "请求失败";
+        throw new ApiError(message, response.status, code);
+      }
+      const flat = Object.assign({}, data.data || {});
+      flat.ok = true;
+      return flat;
+    }
+
     if (!response.ok) {
-      const message = (data && data.message) || "请求失败（HTTP " + response.status + "）";
-      throw new ApiError(message, response.status, (data && data.error) || "");
+      const errorObj = data && data.error;
+      const message = (data && data.message)
+        || (errorObj && errorObj.message)
+        || (typeof errorObj === "string" ? errorObj : "")
+        || "请求失败（HTTP " + response.status + "）";
+      const code = typeof errorObj === "string" ? errorObj : ((errorObj && errorObj.code) || "");
+      throw new ApiError(message, response.status, code);
     }
     return data;
   }

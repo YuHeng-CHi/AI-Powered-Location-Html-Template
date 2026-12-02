@@ -25,6 +25,8 @@ HttpResponse jsonOk(const QJsonObject &extra = QJsonObject());
 // 错误码取值见 core/error_codes.h；旧接口暂保持平铺字段，后续逐个迁移。
 HttpResponse ok(const QJsonObject &data = QJsonObject());
 HttpResponse fail(int status, const QString &code, const QString &message);
+/// 平滑迁移用：旧字段平铺 + 额外 data 包络（前端两种形状都能吃）
+HttpResponse okDual(const QJsonObject &payload);
 HttpResponse badRequest(const QString &message);
 HttpResponse unauthorizedResponse();
 HttpResponse forbiddenResponse();
