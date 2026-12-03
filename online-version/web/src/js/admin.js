@@ -74,16 +74,16 @@
 
   const VIEW_LOADERS = {
     overview: loadOverview,
-    students: loadStudents,
-    sessions: loadSessions,
+    students: () => records.loadStudents(),
+    sessions: () => records.loadSessions(),
     attendance: loadAttendanceSessions,
     wps: () => wps.loadWpsForms(),
-    users: loadUsers,
+    users: () => system.loadUsers(),
     io: function () { /* 纯静态表单 */ },
     database: () => diag.loadDatabase(),
     logs: () => diag.startLogPolling(),
     audit: () => diag.loadAudit(),
-    settings: loadSettings,
+    settings: () => system.loadSettings(),
   };
 
   let logTimer = null;
@@ -189,172 +189,9 @@
     hideAlert();
   }
 
-  /* ---------------- 学生 ---------------- */
-  async function loadStudents(keyword) {
-    const q = keyword === undefined ? ($("studentSearch").value || "") : keyword;
-    const data = await req("/api/admin/students?q=" + encodeURIComponent(q));
-    state.students = data.students || [];
-    $("studentCount").textContent = "共 " + state.students.length + " 名学生";
-
-    const rows = $("studentRows");
-    if (!state.students.length) {
-      rows.innerHTML = '<tr><td class="empty" colspan="3">没有匹配的学生</td></tr>';
-      return;
-    }
-    rows.innerHTML = state.students
-      .map((student) =>
-        "<tr>" +
-        '<td class="mono">' + esc(student.studentNo) + "</td>" +
-        "<td>" + esc(student.name) + "</td>" +
-        '<td class="actions">' +
-        '<button type="button" class="btn-link" data-student-edit="' + esc(student.id) + '">编辑</button>' +
-        '<button type="button" class="btn-link danger" data-student-del="' + esc(student.id) + '">删除</button>' +
-        "</td></tr>")
-      .join("");
-  }
-
-  function openStudentModal(student) {
-    const editing = !!student;
-    openModal({
-      title: editing ? "编辑学生" : "新增学生",
-      sub: editing ? "修改学号或姓名" : "学号唯一，用于考勤明细关联",
-      okText: editing ? "保存" : "新增",
-      fields: [
-        { name: "studentNo", label: "学号", value: editing ? student.studentNo : "", required: true, placeholder: "例如 2024010101" },
-        { name: "name", label: "姓名", value: editing ? student.name : "", required: true, placeholder: "例如 张三" },
-      ],
-      onSubmit: async (values) => {
-        if (!values.studentNo.trim() || !values.name.trim())
-          throw new Error("学号和姓名都不能为空");
-        if (editing) {
-          await req("/api/admin/students/" + student.id, {
-            method: "PATCH",
-            body: { studentNo: values.studentNo.trim(), name: values.name.trim() },
-          });
-          toast("已保存", "ok");
-        } else {
-          await req("/api/admin/students", {
-            method: "POST",
-            body: { studentNo: values.studentNo.trim(), name: values.name.trim() },
-          });
-          toast("已新增", "ok");
-        }
-        await loadStudents();
-      },
-    });
-  }
-
-  async function deleteStudent(id) {
-    const student = state.students.find((item) => String(item.id) === String(id));
-    confirmDialog(
-      "删除学生",
-      "确定删除「" + (student ? student.name : id) + "」吗？该学生的考勤与座位记录会一并删除，且不可恢复。",
-      async () => {
-        await req("/api/admin/students/" + id, { method: "DELETE" });
-        toast("已删除", "ok");
-        await loadStudents();
-      });
-  }
-
-  /* ---------------- 场次 ---------------- */
-  async function loadSessions() {
-    const page = state.sessionPage;
-    const data = await req("/api/admin/sessions?limit=" + page.limit + "&offset=" + page.offset);
-    state.sessions = data.sessions || [];
-    page.total = data.total || 0;
-    $("sessionCount").textContent =
-      "共 " + page.total + " 场 · 当前 " + (page.offset + 1) + "-" +
-      Math.min(page.offset + page.limit, page.total);
-    $("btnSessionPrev").disabled = page.offset <= 0;
-    $("btnSessionNext").disabled = page.offset + page.limit >= page.total;
-
-    const rows = $("sessionRows");
-    if (!state.sessions.length) {
-      rows.innerHTML = '<tr><td class="empty" colspan="8">还没有场次，点右上角「新建场次」</td></tr>';
-      return;
-    }
-    rows.innerHTML = state.sessions
-      .map((session) => {
-        const badge = session.rate >= 90 ? "ok" : session.rate >= 65 ? "warn" : "bad";
-        return "<tr>" +
-          '<td class="mono">' + esc(session.date) + "</td>" +
-          "<td>" + esc(session.course) + "</td>" +
-          '<td class="num">' + esc(session.total) + "</td>" +
-          '<td class="num">' + esc(session.present) + "</td>" +
-          '<td class="num">' + esc(session.late) + "</td>" +
-          '<td class="num">' + esc(session.leave) + "</td>" +
-          '<td class="num"><span class="badge ' + badge + '">' + esc(session.rate) + "%</span></td>" +
-          '<td class="actions">' +
-          '<button type="button" class="btn-link" data-session-att="' + esc(session.id) + '">考勤</button>' +
-          '<button type="button" class="btn-link" data-session-edit="' + esc(session.id) + '">编辑</button>' +
-          '<button type="button" class="btn-link danger" data-session-del="' + esc(session.id) + '">删除</button>' +
-          "</td></tr>";
-      })
-      .join("");
-  }
-
-  function todayIso() {
-    const now = new Date();
-    const m = String(now.getMonth() + 1).padStart(2, "0");
-    const d = String(now.getDate()).padStart(2, "0");
-    return now.getFullYear() + "-" + m + "-" + d;
-  }
-
-  function openSessionModal(session) {
-    const editing = !!session;
-    openModal({
-      title: editing ? "编辑场次" : "新建场次",
-      sub: editing
-        ? "统计数字由考勤明细自动计算，这里只改日期、课程与说明"
-        : "新建后按当前名单默认全勤，随后到「考勤录入」逐人调整",
-      okText: editing ? "保存" : "新建",
-      fields: [
-        { name: "date", label: "日期", type: "date", required: true, value: editing ? session.date : todayIso() },
-        {
-          name: "course",
-          label: "课程",
-          required: true,
-          value: editing ? session.course : (state.settings["class.course"] || ""),
-          placeholder: "例如 线性代数",
-        },
-        { name: "avgTime", label: "签到时间说明", value: editing ? session.avgTime : "", placeholder: "例如 07:52" },
-        editing
-          ? { name: "realtime", label: "标记为实时接龙场次", type: "select", value: session.realtime ? "1" : "0",
-              options: [{ value: "0", label: "否" }, { value: "1", label: "是" }] }
-          : null,
-      ].filter(Boolean),
-      onSubmit: async (values) => {
-        const payload = {
-          date: values.date,
-          course: values.course.trim(),
-          avgTime: values.avgTime.trim(),
-        };
-        if (!payload.course) throw new Error("课程名称不能为空");
-        if (editing) {
-          payload.realtime = values.realtime === "1";
-          await req("/api/admin/sessions/" + session.id, { method: "PATCH", body: payload });
-          toast("已保存", "ok");
-        } else {
-          await req("/api/admin/sessions", { method: "POST", body: payload });
-          toast("已新建场次", "ok");
-        }
-        await loadSessions();
-        state.loaded.settings = false;
-      },
-    });
-  }
-
-  function deleteSession(id) {
-    const session = state.sessions.find((item) => String(item.id) === String(id));
-    confirmDialog(
-      "删除场次",
-      "确定删除 " + (session ? session.date + " " + session.course : id) + " 这场签到吗？该场考勤明细与座位会一并删除。",
-      async () => {
-        await req("/api/admin/sessions/" + id, { method: "DELETE" });
-        toast("已删除", "ok");
-        await loadSessions();
-      });
-  }
+  /* ---------------- 学生 / 场次（实现在 features/admin/records.js） ---------------- */
+  const records = window.OVAdminRecords;
+  records.init({ state, $, $$, esc, req, toast, openModal, confirmDialog });
 
   /* ---------------- 考勤录入 ---------------- */
   async function loadAttendanceSessions() {
@@ -508,273 +345,13 @@
     }
   }
 
-  /* ---------------- 用户 ---------------- */
-  async function loadUsers() {
-    const data = await req("/api/admin/users");
-    state.users = data.users || [];
-    $("userCount").textContent = "共 " + state.users.length + " 个账号";
-    $("navUsers").textContent = state.users.length;
-
-    const rows = $("userRows");
-    if (!state.users.length) {
-      rows.innerHTML = '<tr><td class="empty" colspan="6">还没有后台用户</td></tr>';
-      return;
-    }
-    rows.innerHTML = state.users
-      .map((user) => {
-        const badge = user.role === "admin" ? "bad" : user.role === "teacher" ? "info" : "mute";
-        return "<tr>" +
-          '<td class="mono">' + esc(user.username) + "</td>" +
-          "<td>" + esc(user.displayName || "—") + "</td>" +
-          '<td><span class="badge ' + badge + '">' + esc(ROLE_LABELS[user.role] || user.role) + "</span></td>" +
-          '<td class="muted">' + esc(fmtTime(user.createdAt)) + "</td>" +
-          '<td class="muted">' + esc(fmtTime(user.lastLoginAt)) + "</td>" +
-          '<td class="actions">' +
-          '<button type="button" class="btn-link" data-user-edit="' + esc(user.id) + '">编辑</button>' +
-          '<button type="button" class="btn-link" data-user-pwd="' + esc(user.id) + '">重置密码</button>' +
-          '<button type="button" class="btn-link danger" data-user-del="' + esc(user.id) + '">删除</button>' +
-          "</td></tr>";
-      })
-      .join("");
-  }
-
-  async function openUserModal(user) {
-    if (!state.students || !state.students.length) {
-      try { await loadStudents(""); } catch (err) { /* 忽略：仅影响绑定下拉 */ }
-    }
-    const editing = !!user;
-    openModal({
-      title: editing ? "编辑用户" : "新增用户",
-      sub: editing ? "用户名不可修改" : "至少 8 位密码，创建后请告知使用者",
-      okText: editing ? "保存" : "创建",
-      fields: [
-        editing
-          ? { name: "username", label: "用户名", value: user.username, type: "text" }
-          : { name: "username", label: "用户名", required: true, placeholder: "例如 teacher2" },
-        { name: "displayName", label: "显示名", value: editing ? user.displayName : "", placeholder: "例如 王老师" },
-        {
-          name: "role",
-          label: "角色",
-          type: "select",
-          value: editing ? user.role : "student",
-          options: [
-            { value: "student", label: "学生（只看自己的报告）" },
-            { value: "admin", label: "管理员（可进入后台）" },
-          ],
-        },
-        {
-          name: "studentId",
-          label: "绑定学生",
-          type: "select",
-          value: editing && user.studentId ? String(user.studentId) : "",
-          options: [{ value: "", label: "不绑定" }].concat(
-            (state.students || []).map((s) => ({
-              value: String(s.id),
-              label: s.studentNo + " · " + s.name,
-            }))
-          ),
-        },
-        editing
-          ? null
-          : { name: "password", label: "初始密码", type: "password", required: true, placeholder: "至少 8 位" },
-      ].filter(Boolean),
-      onSubmit: async (values) => {
-        if (editing) {
-          await req("/api/admin/users/" + user.id, {
-            method: "PATCH",
-            body: {
-              displayName: values.displayName.trim(),
-              role: values.role,
-              studentId: values.studentId ? Number(values.studentId) : 0,
-            },
-          });
-          toast("已保存", "ok");
-        } else {
-          if (values.password.length < 8) throw new Error("密码至少 8 位");
-          await req("/api/admin/users", {
-            method: "POST",
-            body: {
-              username: values.username.trim(),
-              displayName: values.displayName.trim(),
-              role: values.role,
-              studentId: values.studentId ? Number(values.studentId) : 0,
-              password: values.password,
-            },
-          });
-          toast("已创建", "ok");
-        }
-        await loadUsers();
-      },
-    });
-  }
-
-  function openPasswordModal(user) {
-    openModal({
-      title: "重置密码",
-      sub: "为「" + user.username + "」设置新密码，保存后该账号所有登录凭证立即失效",
-      okText: "重置密码",
-      fields: [
-        { name: "password", label: "新密码", type: "password", required: true, placeholder: "至少 8 位" },
-        { name: "confirm", label: "确认新密码", type: "password", required: true },
-      ],
-      onSubmit: async (values) => {
-        if (values.password.length < 8) throw new Error("密码至少 8 位");
-        if (values.password !== values.confirm) throw new Error("两次输入的密码不一致");
-        await req("/api/admin/users/" + user.id + "/password", {
-          method: "POST",
-          body: { password: values.password },
-        });
-        toast("密码已重置", "ok");
-      },
-    });
-  }
-
-  function deleteUser(id) {
-    const user = state.users.find((item) => String(item.id) === String(id));
-    confirmDialog(
-      "删除用户",
-      "确定删除账号「" + (user ? user.username : id) + "」吗？该账号将无法再登录。",
-      async () => {
-        await req("/api/admin/users/" + id, { method: "DELETE" });
-        toast("已删除", "ok");
-        await loadUsers();
-      });
-  }
+  /* ---------------- 用户 / 设置 / 导入（实现在 features/admin/system.js） ---------------- */
+  const system = window.OVAdminSystem;
+  system.init({ state, $, $$, esc, fmtTime, fmtBytes, req, toast, errorText, openModal, confirmDialog });
 
   /* ---------------- 审计 / 数据库 / 日志（实现在 features/admin/diagnostics.js） ---------------- */
   const diag = window.OVAdminDiag;
   diag.init({ state, $, $, esc, fmtTime, req, toast, errorText });
-
-  /* ---------------- 设置 ---------------- */
-  async function loadSettings() {
-    const data = await req("/api/admin/settings");
-    state.settings = data.settings || {};
-    $$("[data-setting]").forEach((input) => {
-      const key = input.dataset.setting;
-      if (state.settings[key] !== undefined) input.value = state.settings[key];
-    });
-  }
-
-  async function saveSettings() {
-    const payload = {};
-    $$("[data-setting]").forEach((input) => {
-      payload[input.dataset.setting] = input.value;
-    });
-    const btn = $("btnSaveSettings");
-    btn.disabled = true;
-    try {
-      const data = await req("/api/admin/settings", { method: "PUT", body: payload });
-      state.settings = data.settings || payload;
-      toast("设置已保存", "ok");
-    } catch (err) {
-      toast("保存失败：" + errorText(err), "err");
-    } finally {
-      btn.disabled = false;
-    }
-  }
-
-  async function changePassword() {
-    const oldPassword = $("oldPassword").value;
-    const newPassword = $("newPassword").value;
-    const confirm = $("confirmPassword").value;
-    if (!oldPassword || !newPassword) {
-      toast("请填写原密码与新密码", "err");
-      return;
-    }
-    if (newPassword.length < 8) {
-      toast("新密码至少 8 位", "err");
-      return;
-    }
-    if (newPassword !== confirm) {
-      toast("两次输入的新密码不一致", "err");
-      return;
-    }
-    try {
-      await req("/api/auth/password", {
-        method: "POST",
-        body: { oldPassword: oldPassword, newPassword: newPassword },
-      });
-      $("oldPassword").value = "";
-      $("newPassword").value = "";
-      $("confirmPassword").value = "";
-      toast("密码已更新，请用新密码重新登录", "ok");
-      setTimeout(async () => {
-        if (api) await api.logout();
-        location.replace("login.html?next=admin.html");
-      }, 1400);
-    } catch (err) {
-      toast("修改失败：" + errorText(err), "err");
-    }
-  }
-
-  /* ---------------- 导入 / 备份 ---------------- */
-  function readFileInto(inputId, textareaId) {
-    const input = $(inputId);
-    const file = input.files && input.files[0];
-    if (!file) return;
-    const reader = new FileReader();
-    reader.onload = () => {
-      $(textareaId).value = String(reader.result || "");
-      toast("已读取文件：" + file.name + "，确认后点导入", "ok");
-    };
-    reader.onerror = () => toast("读取文件失败", "err");
-    reader.readAsText(file, "utf-8");
-  }
-
-  async function runImport(kind) {
-    const isStudent = kind === "students";
-    const textarea = isStudent ? $("studentCsvText") : $("sessionCsvText");
-    const csv = (textarea.value || "").trim();
-    if (!csv) {
-      toast("请先选择文件或粘贴 CSV 内容", "err");
-      return;
-    }
-    const btn = isStudent ? $("btnImportStudents") : $("btnImportSessions");
-    btn.disabled = true;
-    btn.innerHTML = '<span class="spinner"></span>';
-    try {
-      const data = await req("/api/admin/import/" + kind, { method: "POST", body: { csv: csv } });
-      toast("导入完成：新增 " + data.inserted + " 条，更新 " + data.updated + " 条", "ok");
-      textarea.value = "";
-      state.loaded.students = false;
-      state.loaded.sessions = false;
-      state.loaded.attendance = false;
-      await refreshNavCounts();
-    } catch (err) {
-      toast("导入失败：" + errorText(err), "err");
-    } finally {
-      btn.disabled = false;
-      btn.textContent = isStudent ? "开始导入学生" : "开始导入场次";
-    }
-  }
-
-  async function backupDatabase() {
-    try {
-      const data = await req("/api/admin/backup", { method: "POST", body: {} });
-      toast("已备份：" + data.file + "（" + fmtBytes(data.size) + "）", "ok");
-    } catch (err) {
-      toast("备份失败：" + errorText(err), "err");
-    }
-  }
-
-  async function purgeTokens() {
-    try {
-      const data = await req("/api/admin/maintenance/purge-tokens", { method: "POST", body: {} });
-      toast("已清理 " + data.removed + " 条过期凭证", "ok");
-    } catch (err) {
-      toast("清理失败：" + errorText(err), "err");
-    }
-  }
-
-  async function refreshNavCounts() {
-    try {
-      const data = await req("/api/admin/overview");
-      const ov = data.overview || {};
-      $("navStudents").textContent = ov.students ?? "—";
-      $("navSessions").textContent = ov.sessions ?? "—";
-      $("navUsers").textContent = ov.users ?? "—";
-    } catch (err) { /* 侧栏计数失败不影响主流程 */ }
-  }
 
   /* ---------------- 用户信息 / 退出 ---------------- */
   function renderUser(user) {
@@ -819,8 +396,8 @@
         switchView(target);
         if (btn.dataset.action === "new") {
           setTimeout(() => {
-            if (target === "students") openStudentModal(null);
-            if (target === "sessions") openSessionModal(null);
+            if (target === "students") records.openStudentModal(null);
+            if (target === "sessions") records.openSessionModal(null);
           }, 260);
         }
       });
@@ -829,21 +406,21 @@
     $("btnOvRefresh").addEventListener("click", () => {
       Promise.resolve(loadOverview()).catch((err) => toast(errorText(err), "err"));
     });
-    $("btnOvBackup").addEventListener("click", backupDatabase);
+    $("btnOvBackup").addEventListener("click", system.backupDatabase);
 
     // 学生
-    $("btnNewStudent").addEventListener("click", () => openStudentModal(null));
+    $("btnNewStudent").addEventListener("click", () => records.openStudentModal(null));
     $("btnStudentSearch").addEventListener("click", () => {
-      Promise.resolve(loadStudents()).catch((err) => toast(errorText(err), "err"));
+      Promise.resolve(records.loadStudents()).catch((err) => toast(errorText(err), "err"));
     });
     $("btnStudentReset").addEventListener("click", () => {
       $("studentSearch").value = "";
-      Promise.resolve(loadStudents("")).catch((err) => toast(errorText(err), "err"));
+      Promise.resolve(records.loadStudents("")).catch((err) => toast(errorText(err), "err"));
     });
     $("studentSearch").addEventListener("keydown", (event) => {
       if (event.key === "Enter") {
         event.preventDefault();
-        Promise.resolve(loadStudents()).catch((err) => toast(errorText(err), "err"));
+        Promise.resolve(records.loadStudents()).catch((err) => toast(errorText(err), "err"));
       }
     });
     $("studentRows").addEventListener("click", (event) => {
@@ -851,23 +428,23 @@
       const delId = event.target.getAttribute && event.target.getAttribute("data-student-del");
       if (editId) {
         const student = state.students.find((item) => String(item.id) === String(editId));
-        if (student) openStudentModal(student);
+        if (student) records.openStudentModal(student);
       }
-      if (delId) deleteStudent(delId);
+      if (delId) records.deleteStudent(delId);
     });
 
     // 场次
-    $("btnNewSession").addEventListener("click", () => openSessionModal(null));
+    $("btnNewSession").addEventListener("click", () => records.openSessionModal(null));
     $("btnSessionRefresh").addEventListener("click", () => {
-      Promise.resolve(loadSessions()).catch((err) => toast(errorText(err), "err"));
+      Promise.resolve(records.loadSessions()).catch((err) => toast(errorText(err), "err"));
     });
     $("btnSessionPrev").addEventListener("click", () => {
       state.sessionPage.offset = Math.max(0, state.sessionPage.offset - state.sessionPage.limit);
-      Promise.resolve(loadSessions()).catch((err) => toast(errorText(err), "err"));
+      Promise.resolve(records.loadSessions()).catch((err) => toast(errorText(err), "err"));
     });
     $("btnSessionNext").addEventListener("click", () => {
       state.sessionPage.offset += state.sessionPage.limit;
-      Promise.resolve(loadSessions()).catch((err) => toast(errorText(err), "err"));
+      Promise.resolve(records.loadSessions()).catch((err) => toast(errorText(err), "err"));
     });
     $("sessionRows").addEventListener("click", (event) => {
       const editId = event.target.getAttribute && event.target.getAttribute("data-session-edit");
@@ -875,9 +452,9 @@
       const attId = event.target.getAttribute && event.target.getAttribute("data-session-att");
       if (editId) {
         const session = state.sessions.find((item) => String(item.id) === String(editId));
-        if (session) openSessionModal(session);
+        if (session) records.openSessionModal(session);
       }
-      if (delId) deleteSession(delId);
+      if (delId) records.deleteSession(delId);
       if (attId) {
         state.attendance.sessionId = attId;
         switchView("attendance");
@@ -913,20 +490,20 @@
     });
 
     // 用户
-    $("btnNewUser").addEventListener("click", () => { openUserModal(null); });
+    $("btnNewUser").addEventListener("click", () => { system.openUserModal(null); });
     $("userRows").addEventListener("click", (event) => {
       const editId = event.target.getAttribute && event.target.getAttribute("data-user-edit");
       const pwdId = event.target.getAttribute && event.target.getAttribute("data-user-pwd");
       const delId = event.target.getAttribute && event.target.getAttribute("data-user-del");
       if (editId) {
         const user = state.users.find((item) => String(item.id) === String(editId));
-        if (user) openUserModal(user);
+        if (user) system.openUserModal(user);
       }
       if (pwdId) {
         const user = state.users.find((item) => String(item.id) === String(pwdId));
-        if (user) openPasswordModal(user);
+        if (user) system.openPasswordModal(user);
       }
-      if (delId) deleteUser(delId);
+      if (delId) system.deleteUser(delId);
     });
 
     // 审计
@@ -982,11 +559,11 @@
     });
 
     // 导入导出
-    $("studentCsvFile").addEventListener("change", () => readFileInto("studentCsvFile", "studentCsvText"));
-    $("sessionCsvFile").addEventListener("change", () => readFileInto("sessionCsvFile", "sessionCsvText"));
-    $("btnImportStudents").addEventListener("click", () => runImport("students"));
-    $("btnImportSessions").addEventListener("click", () => runImport("sessions"));
-    $("btnBackup").addEventListener("click", backupDatabase);
+    $("studentCsvFile").addEventListener("change", () => system.readFileInto("studentCsvFile", "studentCsvText"));
+    $("sessionCsvFile").addEventListener("change", () => system.readFileInto("sessionCsvFile", "sessionCsvText"));
+    $("btnImportStudents").addEventListener("click", () => system.runImport("students"));
+    $("btnImportSessions").addEventListener("click", () => system.runImport("sessions"));
+    $("btnBackup").addEventListener("click", system.backupDatabase);
     const exportStudents = $("btnExportStudents");
   if (exportStudents) {
     exportStudents.addEventListener("click", () => {
@@ -1002,9 +579,9 @@
     });
 
     // 设置
-    $("btnSaveSettings").addEventListener("click", saveSettings);
-    $("btnChangePassword").addEventListener("click", changePassword);
-    $("btnPurgeTokens").addEventListener("click", purgeTokens);
+    $("btnSaveSettings").addEventListener("click", system.saveSettings);
+    $("btnChangePassword").addEventListener("click", system.changePassword);
+    $("btnPurgeTokens").addEventListener("click", system.purgeTokens);
 
     // 退出 / 弹窗
     $("btnLogout").addEventListener("click", logout);
@@ -1061,7 +638,7 @@
 
     bindEvents();
     switchView("overview");
-    await refreshNavCounts();
+    await system.refreshNavCounts();
   }
 
   document.addEventListener("DOMContentLoaded", () => {

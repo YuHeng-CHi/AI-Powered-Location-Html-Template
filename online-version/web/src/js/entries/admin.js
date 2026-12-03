@@ -4,5 +4,7 @@ import "../core/format.js";
 import "../api.js";
 import "../features/admin/util.js";
 import "../features/admin/diagnostics.js";
+import "../features/admin/records.js";
+import "../features/admin/system.js";
 import "../features/admin/wps.js";
 import "../admin.js";

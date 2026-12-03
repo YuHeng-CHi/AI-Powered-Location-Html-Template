@@ -138,6 +138,34 @@ async function main() {
   await goView('attendance', 'records');
   await click('[data-mark="present"]', 'attendance-mark-all');
 
+
+  // ---- 弹窗表单：能打开、有字段、能取消 ----
+  async function openModalCheck(btnSelector, label) {
+    cdp.errors = [];
+    const opened = await evaluate("(function(){ var b=document.querySelector(" + JSON.stringify(btnSelector) + "); if(!b) return false; b.click(); return true; })()");
+    await sleep(700);
+    const shown = await evaluate("(function(){ var m=document.getElementById('modal'); return m ? m.classList.contains('show') : false; })()");
+    const fields = await evaluate("document.querySelectorAll('#modalForm .field').length");
+    if (opened) {
+      await evaluate("(function(){ var b=document.getElementById('modalCancel'); if (b) b.click(); return true; })()");
+      await sleep(400);
+    }
+    const closed = await evaluate("(function(){ var m=document.getElementById('modal'); return m ? !m.classList.contains('show') : false; })()");
+    const result = { opened: opened, shown: shown, fields: fields, closed: closed };
+    if (!opened) fail(label, '找不到按钮 ' + btnSelector);
+    else if (!shown) fail(label, '弹窗未打开');
+    else if (!fields) fail(label, '弹窗里没有表单字段');
+    else if (!closed) fail(label, '点取消后弹窗未关闭');
+    if (cdp.errors.length) fail(label, 'JS 异常: ' + cdp.errors[0]);
+    return result;
+  }
+
+  await goView('students');
+  await openModalCheck('#btnNewStudent', 'modal-student');
+  await goView('sessions', 'records');
+  await openModalCheck('#btnNewSession', 'modal-session');
+  await goView('users', 'system');
+  await openModalCheck('#btnNewUser', 'modal-user');
   cdp.close();
   const ok = failures.length === 0;
   console.log(JSON.stringify({ ok: ok, failures: failures }, null, 2));
