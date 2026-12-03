@@ -6,6 +6,9 @@
 #pragma once
 
 #include "db/repository.h"
+#include "service/admin_service.h"
+
+#include <memory>
 
 #include <QWidget>
 
@@ -38,6 +41,7 @@ private:
     qint64 selectedId() const;
 
     Repository *m_repository = nullptr;
+    std::unique_ptr<AdminService> m_admin;
     QTableWidget *m_table = nullptr;
     QLineEdit *m_search = nullptr;
     QLabel *m_info = nullptr;
@@ -70,6 +74,7 @@ private:
     int selectedRow() const;
 
     Repository *m_repository = nullptr;
+    std::unique_ptr<AdminService> m_admin;
     QTableWidget *m_table = nullptr;
     QLabel *m_info = nullptr;
     QVector<SessionRow> m_rows;
@@ -128,6 +133,7 @@ private:
     qint64 selectedId() const;
 
     Repository *m_repository = nullptr;
+    std::unique_ptr<AdminService> m_admin;
     QTableWidget *m_table = nullptr;
     QLabel *m_info = nullptr;
     QVector<UserRow> m_rows;

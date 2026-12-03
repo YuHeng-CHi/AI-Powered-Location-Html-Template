@@ -203,6 +203,15 @@ async function main() {
     await shot('03-admin-' + item.view + '.png');
   }
 
+
+  // ---------- 5) WPS 导入页（内联脚本已抽出，验证 CSP 下仍可用） ----------
+  stage = 'wps-import-page';
+  await navigate(siteBase + '/wps-import.html');
+  await sleep(2500);
+  const importInfo = await evaluate("(function(){ return { onPage: location.pathname.indexOf('wps-import') >= 0, sessionOptions: document.querySelectorAll('#session option').length, hasTable: !!document.querySelector('#detailBody') }; })()");
+  report.checks.wpsImport = importInfo;
+  if (!importInfo || !importInfo.onPage) fail('wps-import', '被重定向离开导入页（未登录？）');
+  else if (importInfo.sessionOptions < 1) fail('wps-import', '场次下拉没有数据（脚本或接口异常）');
   report.errors = errors;
   report.failures = failures;
   report.ok = failures.length === 0 && errors.length === 0;

@@ -89,6 +89,7 @@ SessionsPage::SessionsPage(QWidget *parent)
 void SessionsPage::setRepository(Repository *repository)
 {
     m_repository = repository;
+    m_admin = repository ? std::make_unique<AdminService>(*repository) : nullptr;
     m_offset = 0;
     refresh();
 }
@@ -161,7 +162,7 @@ void SessionsPage::onAdd()
     while (dialog.exec() == QDialog::Accepted) {
         SessionRow created;
         QString error;
-        if (!m_repository->createSession(dialog.value(QStringLiteral("date")),
+        if (!m_admin->createSession(dialog.value(QStringLiteral("date")),
                                          dialog.value(QStringLiteral("course")),
                                          dialog.value(QStringLiteral("avgTime")), seedStatus,
                                          &created, &error)) {
@@ -198,7 +199,7 @@ void SessionsPage::onEdit()
         row.avgTime = dialog.value(QStringLiteral("avgTime")).trimmed();
         row.realtime = dialog.value(QStringLiteral("realtime")) == QStringLiteral("是");
         QString error;
-        if (!m_repository->updateSession(row, &error)) {
+        if (!m_admin->updateSession(row, &error)) {
             dialog.setError(error);
             continue;
         }
@@ -221,7 +222,7 @@ void SessionsPage::onDelete()
         return;
 
     QString error;
-    if (!m_repository->deleteSession(row.id, &error)) {
+    if (!m_admin->deleteSession(row.id, &error)) {
         notify(this, QStringLiteral("删除失败"), error);
         return;
     }

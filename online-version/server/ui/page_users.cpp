@@ -70,6 +70,7 @@ UsersPage::UsersPage(QWidget *parent)
 void UsersPage::setRepository(Repository *repository)
 {
     m_repository = repository;
+    m_admin = repository ? std::make_unique<AdminService>(*repository) : nullptr;
     refresh();
 }
 
@@ -139,7 +140,7 @@ void UsersPage::onAdd()
         }
         QString error;
         qint64 newId = 0;
-        if (!m_repository->createUser(row, password, &newId, &error)) {
+        if (!m_admin->createUser(row, password, &newId, &error)) {
             dialog.setError(error);
             continue;
         }
@@ -178,7 +179,7 @@ void UsersPage::onEdit()
             }
         }
         row.role = role;
-        if (!m_repository->updateUser(row, &error)) {
+        if (!m_admin->updateUser(row, &error)) {
             dialog.setError(error);
             continue;
         }
@@ -216,7 +217,7 @@ void UsersPage::onResetPassword()
             continue;
         }
         QString error;
-        if (!m_repository->setUserPassword(row.id, password, &error)) {
+        if (!m_admin->setUserPassword(row.id, password, &error)) {
             dialog.setError(error);
             continue;
         }
@@ -250,7 +251,7 @@ void UsersPage::onDelete()
         notify(this, QStringLiteral("无法删除"), QStringLiteral("至少需要保留一个管理员账号"));
         return;
     }
-    if (!m_repository->deleteUser(row.id, &error)) {
+    if (!m_admin->deleteUser(row.id, &error)) {
         notify(this, QStringLiteral("删除失败"), error);
         return;
     }

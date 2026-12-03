@@ -445,6 +445,12 @@ QByteArray buildResponseBytes(const ov::HttpRequest &request, const ov::HttpResp
     out += "X-Content-Type-Options: nosniff\r\n";
     out += "X-Frame-Options: DENY\r\n";
     out += "Referrer-Policy: no-referrer\r\n";
+    // CSP：脚本只允许同源文件（页面里已无内联脚本/内联事件）；
+    // 样式保留 unsafe-inline（页面大量使用 style 属性与内联 <style>）。
+    out += "Content-Security-Policy: default-src 'self'; script-src 'self'; "
+           "style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; "
+           "font-src 'self' data:; connect-src 'self'; form-action 'self'; "
+           "frame-ancestors 'none'; base-uri 'self'\r\n";
     if (canHaveBody) {
         out += "Content-Length: ";
         out += QByteArray::number(static_cast<qlonglong>(response.body.size()));

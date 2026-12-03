@@ -85,6 +85,7 @@ StudentsPage::StudentsPage(QWidget *parent)
 void StudentsPage::setRepository(Repository *repository)
 {
     m_repository = repository;
+    m_admin = repository ? std::make_unique<AdminService>(*repository) : nullptr;
     refresh();
 }
 
@@ -143,7 +144,7 @@ void StudentsPage::onAdd()
         }
         QString error;
         qint64 newId = 0;
-        if (!m_repository->createStudent(row, &newId, &error)) {
+        if (!m_admin->createStudent(row, &newId, &error)) {
             dialog.setError(error);
             continue;
         }
@@ -174,7 +175,7 @@ void StudentsPage::onEdit()
             continue;
         }
         QString error;
-        if (!m_repository->updateStudent(row, &error)) {
+        if (!m_admin->updateStudent(row, &error)) {
             dialog.setError(error);
             continue;
         }
@@ -197,7 +198,7 @@ void StudentsPage::onDelete()
         return;
 
     QString error;
-    if (!m_repository->deleteStudent(row.id, &error)) {
+    if (!m_admin->deleteStudent(row.id, &error)) {
         notify(this, QStringLiteral("删除失败"), error);
         return;
     }
