@@ -218,11 +218,17 @@
       return;
     }
     state.staging = data.items || [];
-    if (filterEl && !filterEl.dataset.filled) {
+    if (filterEl) {
+      // 每次刷新都重建选项：新建/删除表单后筛选列表不会过期
       const forms = state.wpsForms || [];
-      filterEl.innerHTML = '<option value="0">全部表单</option>' +
+      const keep = filterEl.value;
+      const optionsHtml = '<option value="0">全部表单</option>' +
         forms.map((f) => '<option value="' + esc(f.id) + '">' + esc(f.name || ("表单 #" + f.id)) + "</option>").join("");
-      filterEl.dataset.filled = "1";
+      if (filterEl.dataset.filled !== optionsHtml) {
+        filterEl.innerHTML = optionsHtml;
+        filterEl.dataset.filled = optionsHtml;
+        if (Array.prototype.some.call(filterEl.options, (o) => o.value === keep)) filterEl.value = keep;
+      }
     }
     const pending = state.staging.filter((item) => !item.archivedAt);
     const dot = $("stagingDot");
@@ -231,7 +237,8 @@
       dot.title = pending.length ? "暂存池有待处理记录" : "暂存池为空";
     }
     $("stagingMeta").textContent = pending.length
-      ? "共 " + pending.length + " 条待归档，空闲 " + (data.idleMinutes || 30) + " 分钟后自动归档"
+      ? "共 " + pending.length + " 条待归档；定向表单空闲 " + (data.idleMinutes || 30) +
+        " 分钟后自动归档，无归属记录 " + (data.staleTtlMinutes || 3) + " 分钟后自动清理"
       : "暂无待归档记录（WPS 推送会先落到这里）";
     $("btnStagingArchive").disabled = pending.length === 0;
 

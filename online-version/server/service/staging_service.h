@@ -40,6 +40,8 @@ public:
 
     /// 空闲阈值（分钟），设置项 wps.autoArchiveMinutes，默认 30
     int idleMinutes() const;
+    /// 「无归档目标」暂存记录的保留分钟数（默认 3）
+    int staleTtlMinutes() const;
 
     /// 目标场次：设置 wps.sessionId 优先，其次按日期匹配，最后取最新场次
     qint64 resolveTargetSession(const QString &isoDate, QString *error) const;

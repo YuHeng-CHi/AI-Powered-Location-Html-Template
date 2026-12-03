@@ -580,8 +580,10 @@ private:
             QString forwarded = m_request.header(QStringLiteral("x-forwarded-for")).trimmed();
             if (forwarded.isEmpty())
                 forwarded = m_request.header(QStringLiteral("x-real-ip")).trimmed();
+            // 取「最右一段」：中间代理会把自己的真实来源 IP 追加在末尾，
+            // 客户端自己伪造的 X-Forwarded-For 只会留在左边，用它做键会被绕过限流。
             if (forwarded.contains(QLatin1Char(',')))
-                forwarded = forwarded.section(QLatin1Char(','), 0, 0).trimmed();
+                forwarded = forwarded.section(QLatin1Char(','), -1, -1).trimmed();
 
             const QString peer = m_request.peerAddress.isEmpty()
                                      ? (m_socket ? m_socket->peerAddress().toString() : QStringLiteral("-"))

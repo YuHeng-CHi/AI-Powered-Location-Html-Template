@@ -165,6 +165,7 @@ void registerCheckinWpsRoutes(Router &router, ApiContext &context)
         payload.insert(QStringLiteral("items"), items);
         payload.insert(QStringLiteral("count"), items.size());
         payload.insert(QStringLiteral("idleMinutes"), context.staging->idleMinutes());
+        payload.insert(QStringLiteral("staleTtlMinutes"), context.staging->staleTtlMinutes());
         return ov::ok(payload);
     });
 
@@ -273,6 +274,9 @@ void registerCheckinWpsRoutes(Router &router, ApiContext &context)
         QString dbError;
         if (!context.repository->stagingById(id, &staged, &dbError))
             return notFoundResponse(QStringLiteral("暂存记录不存在"));
+        if (!staged.archivedAt.trimmed().isEmpty())
+            return HttpResponse::error(409, QStringLiteral("staging_archived"),
+                                       QStringLiteral("这条暂存记录已经归档过了"));
 
         // 审核员填写的打卡人信息（学号或姓名）
         const QString person = body.value(QStringLiteral("person")).toString().trimmed();
@@ -452,7 +456,7 @@ void registerCheckinWpsRoutes(Router &router, ApiContext &context)
         payload.insert(QStringLiteral("path"), QStringLiteral("/api/integrations/wps/webhook?token=") + token);
         payload.insert(QStringLiteral("sessionId"),
                        context.repository->setting(QStringLiteral("wps.sessionId")));
-        return jsonOk(payload);
+        return ov::ok(payload);
     });
 
     // ---------------- 微信回调（契约已定，待凭证） ----------------

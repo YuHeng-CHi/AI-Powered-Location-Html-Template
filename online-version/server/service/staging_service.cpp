@@ -1,4 +1,4 @@
-// ============================================================
+﻿// ============================================================
 // service/staging_service.cpp
 // 职责：暂存池用例：按 aid 幂等暂存、归档到场次、过期清理
 // 约定：入参做校验，失败返回领域结果/错误信息，不抛异常跨越层
@@ -233,8 +233,25 @@ int StagingService::archive(const QVector<qint64> &ids, qint64 sessionId,
     return accepted;
 }
 
+int StagingService::staleTtlMinutes() const
+{
+    const int configured =
+        m_repository.setting(QStringLiteral("wps.stagingTtlMinutes")).toInt();
+    return configured > 0 ? configured : 3;
+}
+
 int StagingService::sweepAuto(QString *error)
 {
+    // 先清理「没有归档目标」的陈旧暂存（默认 3 分钟）：
+    // Free 表单的记录如果没有被定向，留着也没法归档，按约定过期即删。
+    const int purged =
+        m_repository.deleteStaleFreeStaging(staleTtlMinutes(), nullptr);
+    if (purged > 0) {
+        qInfo().noquote() << QStringLiteral("staging: 清理无归属暂存 %1 条（TTL %2 分钟）")
+                                 .arg(purged)
+                                 .arg(staleTtlMinutes());
+    }
+
     QVector<StagingRow> pending;
     if (!m_repository.listStaging(300, true, &pending, error) || pending.isEmpty())
         return 0;

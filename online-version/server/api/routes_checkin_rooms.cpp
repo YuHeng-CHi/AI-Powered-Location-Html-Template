@@ -303,7 +303,7 @@ void registerCheckinRoomsRoutes(Router &router, ApiContext &context)
         payload.insert(QStringLiteral("items"), items);
         payload.insert(QStringLiteral("count"), items.size());
         payload.insert(QStringLiteral("publicBase"), publicBase);
-        return jsonOk(payload);
+        return ov::ok(payload);
     });
 
     router.add(QStringLiteral("POST"), QStringLiteral("/api/admin/wps/forms"),
@@ -349,7 +349,7 @@ void registerCheckinRoomsRoutes(Router &router, ApiContext &context)
         payload.insert(QStringLiteral("bindUrl"),
                        publicBase.isEmpty() ? QString() : publicBase + bindPath);
         payload.insert(QStringLiteral("publicBase"), publicBase);
-        return jsonOk(payload);
+        return ov::ok(payload);
     });
 
     router.add(QStringLiteral("POST"), QStringLiteral("/api/admin/wps/public-base"),

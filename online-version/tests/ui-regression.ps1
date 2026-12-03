@@ -69,9 +69,11 @@ try {
     $studentsResp = Invoke-RestMethod ("http://127.0.0.1:$Port/api/auth/students") -TimeoutSec 5
     $studentList = if ($studentsResp.data) { $studentsResp.data.students } else { $studentsResp.students }
     $seedStudentNo = $studentList[0].studentNo
-    $seedForm = Invoke-RestMethod ("http://127.0.0.1:$Port/api/admin/wps/forms") -Method Post `
+    $seedFormResp = Invoke-RestMethod ("http://127.0.0.1:$Port/api/admin/wps/forms") -Method Post `
         -Headers $headers -ContentType "application/json; charset=utf-8" `
         -Body (@{ name = "UI回归暂存" } | ConvertTo-Json)
+    # 接口走协议包络：优先取 data，兼容旧平铺
+    $seedForm = if ($seedFormResp.data) { $seedFormResp.data } else { $seedFormResp }
     $seedPush = @{
         event = "create_answer"; aid = "ui-stage-1"; messageTs = 1700000000000
         answerContents = @(

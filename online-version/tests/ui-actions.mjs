@@ -152,7 +152,8 @@ async function main() {
       await sleep(2500);
       const closed = await evaluate("(function(){ var m=document.getElementById('modal'); return m ? !m.classList.contains('show') : false; })()");
       // 空状态会渲染一行「暂无待归档记录」，所以用「还有没有流入按钮」判断
-      const pendingAfter = await evaluate("(async function(){ var r=await fetch('/api/admin/staging'); var d=await r.json(); var items=(d.data&&d.data.items)||d.items||[]; return items.filter(function(x){return !x.archivedAt;}).length; })()");
+      const pendingAfter = await evaluate("(async function(){ var api=window.OV&&window.OV.api; if(!api||!api.request) return -1; var d=await api.request('/api/admin/staging'); var items=d.items||[]; return items.filter(function(x){return !x.archivedAt;}).length; })()");
+      if (pendingAfter < 0) fail('staging-admit', '无法通过前端 API 客户端读取暂存池');
       const buttonsAfter = await evaluate("document.querySelectorAll('[data-admit]').length");
       if (!closed) fail('staging-admit', '确认后弹窗未关闭（可能接口报错）');
       else if (pendingAfter > 0 || buttonsAfter > 0) fail('staging-admit', '流入后暂存池仍有待归档（pending=' + pendingAfter + ', buttons=' + buttonsAfter + '）');

@@ -28,6 +28,8 @@ function Step([string]$name) {
 $reviewWasRunning = [bool](Get-NetTCPConnection -LocalPort 80 -State Listen -ErrorAction SilentlyContinue)
 $reviewVbs = Join-Path ([Environment]::GetFolderPath('Startup')) 'ZaiXueXiDeYu-ReviewSite.vbs'
 
+$failed = $false
+try {
 Step "1/6 停止旧进程"
 & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot "stop-all.ps1") | Out-Null
 Start-Sleep -Seconds 2
@@ -87,14 +89,22 @@ if (-not $SkipUI) {
 }
 
 Write-Host ""
-Write-Host "全部通过：构建 + 前端语法 + 冒烟 + 审核模式 + UI 回归" -ForegroundColor Green
-
-# 恢复审核站（自检会停掉所有服务；如果开始时它在跑，就重新拉起来）
-if ($reviewWasRunning -and (Test-Path $reviewVbs)) {
-    if (-not (Get-NetTCPConnection -LocalPort 80 -State Listen -ErrorAction SilentlyContinue)) {
-        Start-Process -FilePath 'wscript.exe' -ArgumentList ('"' + $reviewVbs + '"') -WindowStyle Hidden
-        Start-Sleep -Seconds 6
-        Write-Host ("恢复审核站: " + [bool](Get-NetTCPConnection -LocalPort 80 -State Listen -ErrorAction SilentlyContinue)) -ForegroundColor DarkGray
+    Write-Host ""
+    Write-Host "全部通过：构建 + 前端语法 + 冒烟 + 审核模式 + UI 回归" -ForegroundColor Green
+} catch {
+    Write-Host ""
+    Write-Host ("自检失败：" + $_.Exception.Message) -ForegroundColor Red
+    $failed = $true
+} finally {
+    # 无论成功失败都恢复审核站（自检会停掉所有服务，不能把站点留在关闭状态）
+    if ($reviewWasRunning -and (Test-Path $reviewVbs)) {
+        if (-not (Get-NetTCPConnection -LocalPort 80 -State Listen -ErrorAction SilentlyContinue)) {
+            Start-Process -FilePath 'wscript.exe' -ArgumentList ('"' + $reviewVbs + '"') -WindowStyle Hidden
+            Start-Sleep -Seconds 6
+            Write-Host ("恢复审核站: " + [bool](Get-NetTCPConnection -LocalPort 80 -State Listen -ErrorAction SilentlyContinue)) -ForegroundColor DarkGray
+        }
     }
 }
+
+if ($failed) { exit 1 }
 exit 0
