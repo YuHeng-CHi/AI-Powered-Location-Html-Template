@@ -65,6 +65,28 @@ try {
         -Headers $headers -ContentType "application/json; charset=utf-8" `
         -Body (@{ "site.accessCode" = "" } | ConvertTo-Json)
 
+    # 3.5) 造一条「未定向表单」的打卡，让暂存池有数据可测「流入考勤」弹窗
+    $studentsResp = Invoke-RestMethod ("http://127.0.0.1:$Port/api/auth/students") -TimeoutSec 5
+    $studentList = if ($studentsResp.data) { $studentsResp.data.students } else { $studentsResp.students }
+    $seedStudentNo = $studentList[0].studentNo
+    $seedForm = Invoke-RestMethod ("http://127.0.0.1:$Port/api/admin/wps/forms") -Method Post `
+        -Headers $headers -ContentType "application/json; charset=utf-8" `
+        -Body (@{ name = "UI回归暂存" } | ConvertTo-Json)
+    $seedPush = @{
+        event = "create_answer"; aid = "ui-stage-1"; messageTs = 1700000000000
+        answerContents = @(
+            @{ title = "打卡信息"; value = $seedStudentNo },
+            @{ title = "你的状态"; value = @("备注: UI回归暂存") }
+        )
+    } | ConvertTo-Json -Depth 6
+    try {
+        $null = Invoke-RestMethod ("http://127.0.0.1:$Port" + $seedForm.path) -Method Post `
+            -ContentType "application/json; charset=utf-8" -Body $seedPush -TimeoutSec 5
+        Write-Host ("  已造暂存数据：表单 #" + $seedForm.id + "，学生 " + $seedStudentNo) -ForegroundColor DarkGray
+    } catch {
+        Write-Host ("  造暂存数据失败（跳过流入测试）：" + $_.Exception.Message) -ForegroundColor Yellow
+    }
+
     # 4) 起无头 Edge
     $edgePath = "C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe"
     if (-not (Test-Path $edgePath)) { $edgePath = "C:\Program Files\Microsoft\Edge\Application\msedge.exe" }

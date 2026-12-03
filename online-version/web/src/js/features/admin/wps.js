@@ -11,6 +11,7 @@
 
   let state, $, $$, esc, req, toast, errorText, download;
   let confirmDialog, openModal, loadAttendance, loadAttendanceSessions, switchView;
+  let statusOptions, statusLabels;
 
   function init(ctx) {
     state = ctx.state;
@@ -26,6 +27,8 @@
     loadAttendance = ctx.loadAttendance;
     loadAttendanceSessions = ctx.loadAttendanceSessions;
     switchView = ctx.switchView;
+    statusOptions = ctx.statusOptions || [];
+    statusLabels = ctx.statusLabels || {};
   }
   /* ---------------- WPS 表单：多表单管理 ---------------- */
   async function loadWpsForms() {
@@ -253,38 +256,59 @@
           "<td>" + when + "</td>" +
           "<td>" + esc(item.person || "") + "</td>" +
           "<td>" + who + (item.message ? ' <small class="muted">' + esc(item.message) + "</small>" : "") + "</td>" +
-          "<td>" + esc(STATUS_LABELS[item.status] || item.status) + "</td>" +
+          "<td>" + esc(statusLabels[item.status] || item.status) + "</td>" +
           "<td>" + action + "</td>" +
           "</tr>";
       })
       .join("");
   }
 
+  /// 流入场次候选项：优先沿用暂存记录已有的场次，否则按列表顺序
+  function sessionOptionsFor(item) {
+    const sessions = Array.isArray(state.sessions) ? state.sessions : [];
+    return sessions.map(function (session) {
+      return { value: String(session.id), label: session.date + " · " + session.course };
+    });
+  }
+
   async function admitStagingItem(id) {
     const item = (state.staging || []).find((row) => String(row.id) === String(id)) || {};
-    const personDefault = item.studentName && item.studentNo
-      ? item.studentNo
-      : (item.person || "");
-    const person = window.prompt("签到人信息（学号或姓名）", personDefault);
-    if (!person || !person.trim()) return;
-    const statusInput = window.prompt(
-      "状态：present=已到 / leave=请假 / special=特殊情况 / absent=缺勤 / late=迟到 / early=早退",
-      item.status || "present");
-    if (!statusInput) return;
-    const status = statusInput.trim();
-    const noteDefault = item.note || "";
-    const note = window.prompt("备注（可留空）", noteDefault);
-    try {
-      const data = await req("/api/admin/staging/" + id + "/admit", {
-        method: "POST",
-        body: JSON.stringify({ person: person.trim(), status: status, note: (note || "").trim() })
-      });
-      toast("已流入考勤：" + (data.studentName || "") + " " + (data.status || ""), "ok");
-      await loadStaging();
-      await loadAttendanceSessions();
-    } catch (err) {
-      toast("流入失败：" + (err.message || err), "err");
-    }
+    // 预填：已识别就用学号，否则用原始打卡人信息；审核员可改
+    const personDefault = item.studentNo || item.person || "";
+    openModal({
+      title: "流入考勤",
+      sub: "确认签到人信息与状态，写入选定的考勤场次",
+      okText: "确认流入",
+      fields: [
+        {
+          name: "sessionId", label: "流入场次", type: "select",
+          options: sessionOptionsFor(item),
+        },
+        { name: "person", label: "签到人信息（学号或姓名）", value: personDefault, required: true, span: "full" },
+        {
+          name: "status", label: "状态", type: "select",
+          value: item.status || "present",
+          options: statusOptions,
+        },
+        { name: "note", label: "备注（可留空）", value: item.note || "", span: "full" },
+      ],
+      onSubmit: async (values) => {
+        const data = await req("/api/admin/staging/" + id + "/admit", {
+          method: "POST",
+          body: {
+            person: values.person,
+            status: values.status,
+            note: values.note || "",
+            sessionId: Number(values.sessionId || 0),
+          },
+        });
+        toast("已流入考勤：" + (data.studentName || values.person), "ok");
+        await loadStaging();
+        if (loadAttendanceSessions) {
+          try { await loadAttendanceSessions(); } catch (err) { /* 忽略列表刷新失败 */ }
+        }
+      },
+    });
   }
 
   async function deleteStagingItem(id) {

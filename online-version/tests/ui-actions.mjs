@@ -128,6 +128,37 @@ async function main() {
   await goView('wps');
   await click('[data-save]', 'wps-save');
 
+
+  // ---- 暂存池「流入考勤」弹窗（预填 + 场次选择 + 确认） ----
+  await goView('wps');
+  await sleep(1500);
+  cdp.errors = [];
+  const stagingRows = await evaluate("document.querySelectorAll('#stagingBody tr').length");
+  const admitClicked = await evaluate("(function(){ var b=document.querySelector('[data-admit]'); if(!b) return false; b.click(); return true; })()");
+  await sleep(800);
+  const admitModal = await evaluate("(function(){ var m=document.getElementById('modal'); return { shown: m ? m.classList.contains('show') : false, fields: document.querySelectorAll('#modalForm .field').length, hasSessionSelect: !!document.querySelector('#modalForm select[name=\"sessionId\"]') }; })()");
+  if (!admitClicked) {
+    // 临时库里可能没有待归档记录，属于正常情况
+    const diag = await evaluate("(function(){ return { rows: document.querySelectorAll('#stagingBody tr').length, text: ((document.getElementById('stagingBody')||{}).innerText||'').replace(/\\s+/g,' ').slice(0,80), meta: ((document.getElementById('stagingMeta')||{}).innerText||'') }; })()");
+    console.log('  (跳过暂存流入：当前没有待归档记录) ' + JSON.stringify(diag));
+  } else {
+    if (!admitModal.shown) fail('staging-admit', '点「流入考勤」没有出现弹窗');
+    else if (!admitModal.hasSessionSelect) fail('staging-admit', '弹窗缺少场次选择');
+    else {
+      // fill-admit-person：把「签到人信息」改成名单里的合法学生，避免临时数据里学号非法导致后端拒绝
+      await evaluate("(async function(){ var r=await fetch('/api/auth/students'); var d=await r.json(); var list=(d.data&&d.data.students)||d.students||[]; if(!list.length) return false; var input=document.querySelector('#modalForm input[name=person]'); if(input){ input.value=list[0].studentNo; input.dispatchEvent(new Event('input',{bubbles:true})); } return true; })()");
+      await sleep(300);
+      await evaluate("(function(){ var b=document.getElementById('modalOk'); if (b) b.click(); return true; })()");
+      await sleep(2500);
+      const closed = await evaluate("(function(){ var m=document.getElementById('modal'); return m ? !m.classList.contains('show') : false; })()");
+      // 空状态会渲染一行「暂无待归档记录」，所以用「还有没有流入按钮」判断
+      const pendingAfter = await evaluate("(async function(){ var r=await fetch('/api/admin/staging'); var d=await r.json(); var items=(d.data&&d.data.items)||d.items||[]; return items.filter(function(x){return !x.archivedAt;}).length; })()");
+      const buttonsAfter = await evaluate("document.querySelectorAll('[data-admit]').length");
+      if (!closed) fail('staging-admit', '确认后弹窗未关闭（可能接口报错）');
+      else if (pendingAfter > 0 || buttonsAfter > 0) fail('staging-admit', '流入后暂存池仍有待归档（pending=' + pendingAfter + ', buttons=' + buttonsAfter + '）');
+    }
+    if (cdp.errors.length) fail('staging-admit', 'JS 异常: ' + cdp.errors[0]);
+  }
   await goView('students');
   await click('#btnStudentSearch', 'students-search');
   await click('#btnStudentReset', 'students-reset');

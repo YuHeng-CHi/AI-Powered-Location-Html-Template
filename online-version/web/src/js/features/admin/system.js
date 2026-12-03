@@ -9,6 +9,7 @@
   "use strict";
 
   let state, $, $$, esc, fmtTime, fmtBytes, req, toast, errorText, openModal, confirmDialog;
+  let roleLabels;
 
   function init(ctx) {
     state = ctx.state;
@@ -22,6 +23,7 @@
     errorText = ctx.errorText;
     openModal = ctx.openModal;
     confirmDialog = ctx.confirmDialog;
+    roleLabels = ctx.roleLabels || {};
   }
 
   /* ---------------- 用户 ---------------- */
@@ -42,7 +44,7 @@
         return "<tr>" +
           '<td class="mono">' + esc(user.username) + "</td>" +
           "<td>" + esc(user.displayName || "—") + "</td>" +
-          '<td><span class="badge ' + badge + '">' + esc(ROLE_LABELS[user.role] || user.role) + "</span></td>" +
+          '<td><span class="badge ' + badge + '">' + esc(roleLabels[user.role] || user.role) + "</span></td>" +
           '<td class="muted">' + esc(fmtTime(user.createdAt)) + "</td>" +
           '<td class="muted">' + esc(fmtTime(user.lastLoginAt)) + "</td>" +
           '<td class="actions">' +

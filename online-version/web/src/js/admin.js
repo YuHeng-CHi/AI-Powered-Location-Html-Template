@@ -77,7 +77,10 @@
     students: () => records.loadStudents(),
     sessions: () => records.loadSessions(),
     attendance: loadAttendanceSessions,
-    wps: () => wps.loadWpsForms(),
+    wps: function () {
+      // 进入 WPS 视图时同时加载表单列表与暂存池（否则暂存区一直停在「加载中」）
+      return Promise.all([wps.loadWpsForms(), wps.loadStaging()]).catch(function () {});
+    },
     users: () => system.loadUsers(),
     io: function () { /* 纯静态表单 */ },
     database: () => diag.loadDatabase(),
@@ -222,6 +225,10 @@
   wps.init({
     state, $, $$, esc, req, toast, errorText, download, confirmDialog, openModal,
     loadAttendance, loadAttendanceSessions, switchView,
+    statusOptions: STATUS_OPTIONS.map(function (key) {
+      return { value: key, label: STATUS_LABELS[key] || key };
+    }),
+    statusLabels: STATUS_LABELS,
   });
 
   async function loadAttendance(sessionId) {
@@ -347,11 +354,11 @@
 
   /* ---------------- 用户 / 设置 / 导入（实现在 features/admin/system.js） ---------------- */
   const system = window.OVAdminSystem;
-  system.init({ state, $, $$, esc, fmtTime, fmtBytes, req, toast, errorText, openModal, confirmDialog });
+  system.init({ state, $, $$, esc, fmtTime, fmtBytes, req, toast, errorText, openModal, confirmDialog, roleLabels: ROLE_LABELS });
 
   /* ---------------- 审计 / 数据库 / 日志（实现在 features/admin/diagnostics.js） ---------------- */
   const diag = window.OVAdminDiag;
-  diag.init({ state, $, $, esc, fmtTime, req, toast, errorText });
+  diag.init({ state, $, $$, esc, fmtTime, req, toast, errorText });
 
   /* ---------------- 用户信息 / 退出 ---------------- */
   function renderUser(user) {
