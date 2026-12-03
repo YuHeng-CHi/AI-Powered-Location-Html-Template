@@ -302,7 +302,14 @@ function paintToday(s, leaveNames, specials, label, stats) {
 
 function populateSessionPicker(data, stats) {
   const picker = document.getElementById("sessionPicker");
-  if (!picker || !Array.isArray(data.sessions) || !data.sessions.length) return;
+  const bar = document.getElementById("sessionBar");
+  if (!picker) return;
+  // 还没有任何场次：整条「查看场次」不显示，免得留一个空下拉
+  if (!Array.isArray(data.sessions) || !data.sessions.length) {
+    if (bar) bar.hidden = true;
+    return;
+  }
+  if (bar) bar.hidden = false;
   const current = picker.dataset.current || "";
   picker.innerHTML = data.sessions
     .slice()
@@ -621,28 +628,34 @@ function renderAlerts(data, stats) {
   // 直接 esc 整段会把 <b> 显示成字面量（之前详细视图就是这个样子）。
   const add = (cls, title, bodyHtml) => cards.push({ cls, title, body: bodyHtml });
 
-  data.students.filter((s) => s.status === "bad").forEach((s) =>
-    add("crit", s.name + " · 出勤率有点低",
-        "出勤率只有 <b>" + s.rate + "%</b>（低于 65%），建议找 TA 聊聊最近是不是遇到什么困难了。"));
-  data.students.filter((s) => s.status === "warn").forEach((s) =>
-    add("warn", s.name + " · 迟到常客",
-        "累计迟到 <b>" + s.late + "</b> 次，出勤率 <b>" + s.rate + "%</b>。提醒一下：早八的闹钟可以多定两个。"));
+  if (!data.sessions.length) {
+    // 刚清库/新部署：没有场次时按「出勤率 0%」把全班列成预警是误导，给一条空状态就够
+    add("info", "还没有签到场次",
+        "在后台「考勤场次」新建一场，或导入 WPS / CSV 数据后，这里会自动列出需要关注的同学。");
+  } else {
+    data.students.filter((s) => s.status === "bad").forEach((s) =>
+      add("crit", s.name + " · 出勤率有点低",
+          "出勤率只有 <b>" + s.rate + "%</b>（低于 65%），建议找 TA 聊聊最近是不是遇到什么困难了。"));
+    data.students.filter((s) => s.status === "warn").forEach((s) =>
+      add("warn", s.name + " · 迟到常客",
+          "累计迟到 <b>" + s.late + "</b> 次，出勤率 <b>" + s.rate + "%</b>。提醒一下：早八的闹钟可以多定两个。"));
 
-  // 特殊情况：把备注一起列出来——详细视图要能直接看到「为什么」
-  const latest = data.latest || {};
-  normalizeSpecials(latest.specials, latest.specialNames).forEach((item) => {
-    add("info", item.name + " · 特殊情况",
-        item.note ? "备注：<b>" + esc(item.note) + "</b>"
-                  : "这场记了「特殊情况」，但没填备注，建议补一句原因。");
-  });
+    // 特殊情况：把备注一起列出来——详细视图要能直接看到「为什么」
+    const latest = data.latest || {};
+    normalizeSpecials(latest.specials, latest.specialNames).forEach((item) => {
+      add("info", item.name + " · 特殊情况",
+          item.note ? "备注：<b>" + esc(item.note) + "</b>"
+                    : "这场记了「特殊情况」，但没填备注，建议补一句原因。");
+    });
 
-  const dips = data.sessions.filter((s) => s.rate < 78 && !s.realtime);
-  dips.forEach((s) =>
-    add("info", s.date + " " + s.course + " · 集体摸鱼日",
-        "当天出勤率 <b>" + s.rate + "%</b>，实到 " + s.present + "/" + s.total +
-        "。看看是不是撞上了什么活动。"));
+    const dips = data.sessions.filter((s) => s.rate < 78 && !s.realtime);
+    dips.forEach((s) =>
+      add("info", s.date + " " + s.course + " · 集体摸鱼日",
+          "当天出勤率 <b>" + s.rate + "%</b>，实到 " + s.present + "/" + s.total +
+          "。看看是不是撞上了什么活动。"));
 
-  if (!cards.length) add("info", "一切正常", "这个周期没有任何预警，继续保持！");
+    if (!cards.length) add("info", "一切正常", "这个周期没有任何预警，继续保持！");
+  }
 
   cards.forEach((c) => {
     const el = document.createElement("div");
@@ -655,6 +668,14 @@ function renderAlerts(data, stats) {
 
 /* ---------------- 执行摘要（详细视图） ---------------- */
 function renderSummary(data, stats) {
+  // 清库/新部署时没有任何场次：这里再取 best.date 会直接抛异常，整块详细视图白掉
+  if (!data.sessions.length) {
+    document.getElementById("summaryText").innerHTML =
+      `统计周期 <b>${data.meta.period}</b>，目前还没有任何签到场次。` +
+      `名单里有 <b>${data.meta.totalStudents}</b> 名同学；在后台「考勤场次」新建一场，` +
+      `或导入 WPS / CSV 数据后，这里会自动出现趋势、预警和执行摘要。`;
+    return;
+  }
   const worst = [...data.sessions].sort((a, b) => a.rate - b.rate)[0];
   const best = [...data.sessions].sort((a, b) => b.rate - a.rate)[0];
   document.getElementById("summaryText").innerHTML =
