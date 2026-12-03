@@ -5,6 +5,7 @@
 // ============================================================
 #include "page_common.h"
 
+#include <QApplication>
 #include <QFile>
 #include <QHeaderView>
 #include <QTableWidget>
@@ -99,6 +100,17 @@ int findColumn(const QStringList &header, const QStringList &aliases)
             return index;
     }
     return -1;
+}
+
+bool focusInside(QWidget *root)
+{
+    if (!root)
+        return false;
+    for (QWidget *widget = QApplication::focusWidget(); widget; widget = widget->parentWidget()) {
+        if (widget == root)
+            return true;
+    }
+    return false;
 }
 
 QString cell(const QStringList &row, int index)

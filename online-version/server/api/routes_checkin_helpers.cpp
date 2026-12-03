@@ -52,6 +52,8 @@ checkin::Request buildCheckinRequest(const QJsonObject &body)
 
     if (body.value(QStringLiteral("status")).isString())
         request.status = body.value(QStringLiteral("status")).toString();
+    if (body.value(QStringLiteral("note")).isString())
+        request.note = body.value(QStringLiteral("note")).toString();
     if (body.value(QStringLiteral("occurredAt")).isString()) {
         request.occurredAt = QDateTime::fromString(
             body.value(QStringLiteral("occurredAt")).toString(), Qt::ISODate);
@@ -641,6 +643,7 @@ HttpResponse importWpsCheckins(const ApiContext &context, const HttpRequest &req
         checkinRequest.sessionId = sessionId;
         checkinRequest.studentNo = studentNo;
         checkinRequest.status = status;
+        checkinRequest.note = note;
         checkinRequest.force = force;
         // 同一场次同一学生只记一次：脚本/页面重复导入是安全的
         checkinRequest.idempotencyKey =

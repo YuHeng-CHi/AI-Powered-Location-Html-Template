@@ -32,6 +32,8 @@ public:
 
     /// 场次列表（可分页）；total 返回总场次数。
     bool sessions(int limit, QJsonArray *out, int *total, QString *error) const;
+    /// 指定场次的同一份明细（请假名单 + 特殊情况含备注），报告页「查看场次」用。
+    bool sessionDetail(qint64 sessionId, bool *found, QJsonObject *out, QString *error) const;
     /// 学生列表（可分页）；total 返回总人数。
     bool students(int limit, QJsonArray *out, int *total, QString *error) const;
 

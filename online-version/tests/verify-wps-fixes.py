@@ -60,7 +60,7 @@ def payload(resp):
     return body
 
 
-def webhook(path, person, aid, status_text="已到"):
+def webhook(path, person, aid, status_text="已到", note=""):
     body = {
         "event": "create_answer",
         "aid": aid,
@@ -69,6 +69,8 @@ def webhook(path, person, aid, status_text="已到"):
             {"title": "你的状态", "value": status_text},
         ],
     }
+    if note:
+        body["data"].append({"title": "备注", "value": note})
     return call("POST", path, body)
 
 
@@ -106,7 +108,7 @@ def main():
     check("新建 WPS 表单并拿到回调路径", bool(hook), form)
 
     # ---------- 1) 归档被拒绝时不能标记已归档 ----------
-    push = webhook(hook, STUDENT_A, "REG-AID-1")
+    push = webhook(hook, STUDENT_A, "REG-AID-1", note="去看演唱会")
     check("第一次推送落暂存", push[0] == 200 and payload(push).get("staged") is True, push)
     rows = [r for r in staging_rows(token) if r.get("person") == STUDENT_A]
     check("暂存池里能看到该记录", len(rows) == 1, rows)
@@ -142,13 +144,17 @@ def main():
     att = attendance(token, session_id)
     check("学生 A 记为到场", (att.get(STUDENT_A) or {}).get("status") == "present", att.get(STUDENT_A))
     check("学生 B 仍未到", (att.get(STUDENT_B) or {}).get("status") == "absent", att.get(STUDENT_B))
+    check("WPS 备注写进考勤明细", (att.get(STUDENT_A) or {}).get("note") == "去看演唱会",
+          att.get(STUDENT_A))
 
     # ---------- 3) 已归档答卷换学生：撤销旧考勤 ----------
-    edit = webhook(hook, STUDENT_B, "REG-AID-1")
+    edit = webhook(hook, STUDENT_B, "REG-AID-1", note="去看演唱会")
     check("修改答卷（同一 aid）成功", edit[0] == 200 and payload(edit).get("updated") is True, edit)
     att = attendance(token, session_id)
     check("旧学生 A 的考勤已撤销", (att.get(STUDENT_A) or {}).get("status") == "absent", att.get(STUDENT_A))
     check("新学生 B 记为到场", (att.get(STUDENT_B) or {}).get("status") == "present", att.get(STUDENT_B))
+    check("备注跟着换到新学生", (att.get(STUDENT_B) or {}).get("note") == "去看演唱会",
+          att.get(STUDENT_B))
 
     # 只读库核对：撤销要留痕，且同一场次只应有学生 B 的 WPS 考勤
     if DB_PATH:

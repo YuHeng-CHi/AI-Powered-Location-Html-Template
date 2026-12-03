@@ -17,13 +17,15 @@ param(
     [int]$Port = 18100,
     [string]$Db = '',
     [string]$LanIp = '',
+    [string]$Exe = '',
     [switch]$SkipRateLimit
 )
 $ErrorActionPreference = 'Stop'
 try { chcp 65001 | Out-Null; [Console]::OutputEncoding = [System.Text.Encoding]::UTF8 } catch { }
 
 $root = Split-Path $PSScriptRoot -Parent
-$exe = Join-Path $root 'build\attendance_server.exe'
+if ($Exe) { $exe = $Exe } else { $exe = Join-Path $root 'build\attendance_server.exe' }
+if (-not [System.IO.Path]::IsPathRooted($exe)) { $exe = Join-Path $root $exe }
 if (-not (Test-Path $exe)) { throw ('未找到可执行文件，请先运行 build.ps1：' + $exe) }
 if (-not (Get-Command python -ErrorAction SilentlyContinue)) { throw '需要 python（3.8+）。' }
 

@@ -20,6 +20,7 @@
 #include <QLineEdit>
 #include <QPushButton>
 #include <QSaveFile>
+#include <QScrollBar>
 #include <QTableWidget>
 #include <QVBoxLayout>
 
@@ -27,6 +28,27 @@
 using namespace ov::ui::page;
 
 namespace ov::ui {
+
+namespace {
+
+/// 自动刷新用：账号行是否完全一致（含最近登录时间）
+bool sameRows(const QVector<UserRow> &left, const QVector<UserRow> &right)
+{
+    if (left.size() != right.size())
+        return false;
+    for (int i = 0; i < left.size(); ++i) {
+        const UserRow &a = left.at(i);
+        const UserRow &b = right.at(i);
+        if (a.id != b.id || a.username != b.username || a.displayName != b.displayName
+            || a.role != b.role || a.studentId != b.studentId || a.createdAt != b.createdAt
+            || a.lastLoginAt != b.lastLoginAt)
+            return false;
+    }
+    return true;
+}
+
+} // namespace
+
 // ============================================================
 // 后台用户
 // ============================================================
@@ -76,19 +98,38 @@ void UsersPage::setRepository(Repository *repository)
 
 void UsersPage::refresh()
 {
-    m_rows.clear();
-    m_table->setRowCount(0);
+    reload(false);
+}
+
+void UsersPage::refreshLive()
+{
+    reload(true);
+}
+
+void UsersPage::reload(bool keepView)
+{
     if (!m_repository) {
+        m_rows.clear();
+        m_table->setRowCount(0);
         m_info->setText(QStringLiteral("数据库未打开"));
         return;
     }
 
+    QVector<UserRow> fresh;
     QString error;
-    if (!m_repository->listUsers(&m_rows, &error)) {
-        m_info->setText(QStringLiteral("读取失败：") + error);
+    if (!m_repository->listUsers(&fresh, &error)) {
+        if (!keepView)
+            m_info->setText(QStringLiteral("读取失败：") + error);
         return;
     }
+    if (keepView && sameRows(fresh, m_rows))
+        return;   // 没人登录/注册：不重建表格，保住选中行
 
+    const qint64 keepId = keepView ? selectedId() : 0;
+    QScrollBar *bar = m_table->verticalScrollBar();
+    const int scroll = keepView ? bar->value() : 0;
+
+    m_rows = fresh;
     m_table->setRowCount(m_rows.size());
     for (int i = 0; i < m_rows.size(); ++i) {
         const UserRow &row = m_rows.at(i);
@@ -100,6 +141,18 @@ void UsersPage::refresh()
                                                                  : row.lastLoginAt));
     }
     m_table->resizeColumnsToContents();
+
+    if (keepId > 0) {
+        for (int i = 0; i < m_rows.size(); ++i) {
+            if (m_rows.at(i).id == keepId) {
+                m_table->selectRow(i);
+                break;
+            }
+        }
+    }
+    if (keepView)
+        bar->setValue(scroll);
+
     m_info->setText(QStringLiteral("共 %1 个账号 · 双击行可编辑").arg(m_rows.size()));
 }
 

@@ -77,6 +77,8 @@ private slots:
     void onAdmitStaging(const StagingRow &row);
     void onOpenAttendance(qint64 sessionId);
     void updateStatusBar();
+    /// 定时把当前页面刷新到最新（网页/手机/隧道推送写库后，控制台不再需要手动点刷新）
+    void onAutoRefreshTick();
 
 private:
     void buildUi(const AppSettings &settings);
@@ -86,9 +88,21 @@ private:
     QWidget *buildOverviewPage();
     QWidget *buildSettingsPage();
     QWidget *buildWpsPage();
+    /// 把库里的班级信息/访问码/默认状态重新读进设置页
+    /// （切到设置页时调用；不参与 3 秒轮询，避免覆盖正在输入的内容）
+    void reloadSettingsFields();
+    QWidget *m_settingsPage = nullptr;
     QWidget *m_wpsPage = nullptr;
     void wireController();
     void refreshAllPages();
+    /// 只刷新当前可见页面（3 秒一次）
+    void refreshCurrentPage();
+    /// 开/关自动刷新（状态栏开关）
+    void setAutoRefreshEnabled(bool enabled);
+    /// WPS 页：只更新待归档数字与池子标签，不打断正在编辑的名称/定向下拉
+    void refreshWpsFormsLive();
+    /// 「暂存池 N 条待处理」标签（不依赖 WPS 页是否可见）
+    void updateWpsPoolLabel();
     QString serviceUrl() const;
 
     AppPaths m_paths;
@@ -152,7 +166,13 @@ private:
     QLabel *m_statusService = nullptr;
     QLabel *m_statusRequests = nullptr;
     QLabel *m_statusDb = nullptr;
+    QLabel *m_statusRefresh = nullptr;
+    QToolButton *m_autoRefreshButton = nullptr;
     class QTimer *m_statusTimer = nullptr;
+
+    // 自动刷新（默认 3 秒一次，只刷当前页；可在状态栏里关掉）
+    class QTimer *m_autoRefresh = nullptr;
+    bool m_autoRefreshEnabled = true;
 };
 
 } // namespace ov::ui

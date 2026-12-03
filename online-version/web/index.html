@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta name="description" content="课堂签到小助手 · 签到汇总报告：出勤趋势、座位接龙与签到排行。" />
   <title>课堂签到小助手 · 签到汇总报告</title>
-  <link rel="stylesheet" href="src/css/style.css?v=2.7.0" />
+  <link rel="stylesheet" href="src/css/style.css?v=2.8.0" />
   <link rel="stylesheet" href="src/css/building.css?v=2.2.1" />
   <link rel="stylesheet" href="src/css/online.css?v=2.2.1" />
   <style>
@@ -133,11 +133,10 @@
     </div>
 
     <!-- 按场次查看 -->
-    <div class="reveal" style="--d: 0.12s;margin:0 0 14px;display:flex;align-items:center;gap:10px">
-      <label for="sessionPicker" style="font-size:13px;color:var(--ink-2)">查看场次</label>
-      <select id="sessionPicker" style="min-width:220px;padding:8px 12px;border-radius:10px;
-              border:1px solid rgba(255,255,255,.18);background:rgba(255,255,255,.06);color:inherit;
-              font-size:14px;outline:none"></select>
+    <div class="session-bar reveal" style="--d: 0.12s">
+      <label class="session-bar-label" for="sessionPicker">查看场次</label>
+      <select id="sessionPicker" class="session-picker" aria-label="选择要查看的场次"></select>
+      <span class="session-bar-hint" id="sessionHint"></span>
     </div>
 
     <!-- KPI -->
@@ -207,8 +206,8 @@
     </div>
 
 
-    <!-- 数据导出（正式发布版） -->
-    <section class="io reveal" style="--d: 0.38s">
+    <!-- 数据导出（正式发布版）：没有任何可见按钮时整块隐藏（见 app.js updateAdminLink） -->
+    <section class="io reveal" id="ioSection" style="--d: 0.38s">
       <span class="io-label">数据通道 · 服务端同步</span>
       <button class="btn" id="btnExport" hidden>导出汇总 CSV</button>
       <!-- 正式发布版：原先的「导入场次 CSV」是纯浏览器端预览，不会写入服务器，
@@ -231,6 +230,6 @@
   <!-- 图表/天空是全局函数库，保持经典脚本；页面逻辑走 ES Module -->
   <script src="src/js/charts.js?v=2.8.0"></script>
   <script src="src/js/sky.js?v=2.7.0"></script>
-  <script type="module" src="src/js/entries/report.js?v=2.9.0"></script>
+  <script type="module" src="src/js/entries/report.js?v=3.0.0"></script>
 </body>
 </html>

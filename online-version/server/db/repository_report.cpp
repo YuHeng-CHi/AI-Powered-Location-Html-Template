@@ -10,6 +10,7 @@
 #include "db/database.h"
 
 #include <QJsonDocument>
+#include <QSqlDatabase>
 #include <QSqlError>
 #include <QSqlQuery>
 #include <QVariant>
@@ -17,6 +18,56 @@
 namespace ov {
 
 using namespace detail;
+
+namespace {
+
+/// 请假名单（按学号排序）。
+bool loadLeaveNames(const QSqlDatabase &db, qint64 sessionId, QStringList *out, QString *error)
+{
+    QSqlQuery query(db);
+    query.prepare(QStringLiteral(
+        "SELECT st.name FROM attendance_records a JOIN students st ON st.id = a.student_id "
+        "WHERE a.session_id = ? AND a.status = 'leave' ORDER BY st.student_no ASC"));
+    query.addBindValue(sessionId);
+    if (!query.exec()) {
+        setError(error, QStringLiteral("查询请假名单失败："), query);
+        return false;
+    }
+    QStringList names;
+    while (query.next())
+        names.append(query.value(0).toString());
+    if (out)
+        *out = names;
+    return true;
+}
+
+/// 特殊情况名单：带上考勤备注，「特殊情况」光看名字说明不了什么。
+bool loadSpecialCases(const QSqlDatabase &db, qint64 sessionId,
+                      QVector<SpecialCaseRow> *out, QString *error)
+{
+    QSqlQuery query(db);
+    query.prepare(QStringLiteral(
+        "SELECT st.name, COALESCE(a.note, '') FROM attendance_records a "
+        "JOIN students st ON st.id = a.student_id "
+        "WHERE a.session_id = ? AND a.status = 'special' ORDER BY st.student_no ASC"));
+    query.addBindValue(sessionId);
+    if (!query.exec()) {
+        setError(error, QStringLiteral("查询特殊情况名单失败："), query);
+        return false;
+    }
+    QVector<SpecialCaseRow> rows;
+    while (query.next()) {
+        SpecialCaseRow row;
+        row.name = query.value(0).toString();
+        row.note = query.value(1).toString();
+        rows.append(row);
+    }
+    if (out)
+        *out = rows;
+    return true;
+}
+
+} // namespace
 
 // ============================================================
 // 报表投影：把明细聚合成"人看的报表"所需的形状。
@@ -108,7 +159,7 @@ bool Repository::reportStudents(int totalSessions, QVector<ReportStudentRow> *ou
 }
 
 bool Repository::reportLatest(SessionRow *session, bool *found, QVector<SessionSeatRow> *seats,
-                              QStringList *leaveNames, QStringList *specialNames,
+                              QStringList *leaveNames, QVector<SpecialCaseRow> *specialCases,
                               QString *error) const
 {
     QSqlQuery query(connection());
@@ -152,37 +203,43 @@ bool Repository::reportLatest(SessionRow *session, bool *found, QVector<SessionS
         *seats = list;
     }
 
-    if (specialNames) {
-        QSqlQuery specialQuery(connection());
-        specialQuery.prepare(QStringLiteral(
-            "SELECT st.name FROM attendance_records a JOIN students st ON st.id = a.student_id "
-            "WHERE a.session_id = ? AND a.status = 'special' ORDER BY st.student_no ASC"));
-        specialQuery.addBindValue(row.id);
-        if (!specialQuery.exec()) {
-            setError(error, QStringLiteral("查询特殊情况名单失败："), specialQuery);
-            return false;
-        }
-        QStringList names;
-        while (specialQuery.next())
-            names.append(specialQuery.value(0).toString());
-        *specialNames = names;
-    }
+    const QSqlDatabase db = connection();
+    if (specialCases && !loadSpecialCases(db, row.id, specialCases, error))
+        return false;
+    if (leaveNames && !loadLeaveNames(db, row.id, leaveNames, error))
+        return false;
+    return true;
+}
 
-    if (leaveNames) {
-        QSqlQuery leaveQuery(connection());
-        leaveQuery.prepare(QStringLiteral(
-            "SELECT st.name FROM attendance_records a JOIN students st ON st.id = a.student_id "
-            "WHERE a.session_id = ? AND a.status = 'leave' ORDER BY st.student_no ASC"));
-        leaveQuery.addBindValue(row.id);
-        if (!leaveQuery.exec()) {
-            setError(error, QStringLiteral("查询请假名单失败："), leaveQuery);
-            return false;
-        }
-        QStringList names;
-        while (leaveQuery.next())
-            names.append(leaveQuery.value(0).toString());
-        *leaveNames = names;
+bool Repository::sessionReportDetail(qint64 sessionId, SessionRow *session, bool *found,
+                                     QStringList *leaveNames,
+                                     QVector<SpecialCaseRow> *specialCases, QString *error) const
+{
+    if (found)
+        *found = false;
+    if (sessionId <= 0)
+        return true;
+
+    QSqlQuery query(connection());
+    query.prepare(QString::fromUtf8("SELECT ") + QString::fromLatin1(kSessionColumns)
+                  + QString::fromUtf8(" FROM checkin_sessions WHERE id = ?"));
+    query.addBindValue(sessionId);
+    if (!query.exec()) {
+        setError(error, QStringLiteral("查询场次失败："), query);
+        return false;
     }
+    if (!query.next())
+        return true;
+    if (found)
+        *found = true;
+    if (session)
+        *session = readSession(query);
+
+    const QSqlDatabase db = connection();
+    if (specialCases && !loadSpecialCases(db, sessionId, specialCases, error))
+        return false;
+    if (leaveNames && !loadLeaveNames(db, sessionId, leaveNames, error))
+        return false;
     return true;
 }
 

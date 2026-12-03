@@ -1,4 +1,4 @@
-﻿// ============================================================
+// ============================================================
 // domain/models.h
 // 职责：领域模型与考勤规则（纯逻辑，不依赖 DB / HTTP）
 // 约定：保持无副作用、可单元测试
@@ -86,6 +86,14 @@ struct AttendanceRow
     QString studentNo;
     QString name;
     QString status;   ///< present / late / early / absent / leave
+};
+
+/// 特殊情况明细（报告页要显示「谁、为什么」）：
+/// 状态为 special 的学生 + 考勤备注（老师/WPS 填的那句话）。
+struct SpecialCaseRow
+{
+    QString name;
+    QString note;
 };
 
 /// 后台用户（users 表，不含密码字段）。

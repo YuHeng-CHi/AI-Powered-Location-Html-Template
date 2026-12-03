@@ -19,6 +19,7 @@
 #include <QPlainTextEdit>
 #include <QPushButton>
 #include <QSaveFile>
+#include <QScrollBar>
 #include <QSplitter>
 #include <QTableWidget>
 #include <QVBoxLayout>
@@ -175,6 +176,9 @@ void DatabaseBrowser::refresh()
     m_schema->clear();
     m_pageInfo->clear();
     m_tables->blockSignals(false);
+    m_cachedTable.clear();
+    m_cachedOffset = -1;
+    m_cachedRows = QJsonArray();
 
     if (!m_repository) {
         m_dbInfo->setText(QStringLiteral("数据库未打开"));
@@ -205,6 +209,37 @@ void DatabaseBrowser::refresh()
         return;
     }
     m_tables->setCurrentRow(0);
+}
+
+void DatabaseBrowser::refreshLive()
+{
+    if (!m_repository)
+        return;
+
+    // 表清单与行数：只有真的变了才重建左侧列表（重建会丢选中项与滚动）
+    QString error;
+    const QStringList names = m_repository->tableNames(&error);
+    if (names.isEmpty())
+        return;
+
+    bool same = names.size() == m_tables->count();
+    for (int i = 0; same && i < names.size(); ++i) {
+        qint64 count = 0;
+        m_repository->tableRows(names.at(i), 1, 0, nullptr, &count, nullptr);
+        const QListWidgetItem *item = m_tables->item(i);
+        same = item
+            && item->text() == QStringLiteral("%1  (%2)").arg(names.at(i)).arg(count)
+            && item->data(Qt::UserRole).toString() == names.at(i);
+    }
+    if (!same) {
+        // 结构变了（建表/删表/行数变化）：走全量刷新，仍然保留当前查看的表
+        refresh();
+        return;
+    }
+
+    if (m_currentTable.isEmpty())
+        return;
+    loadTable(m_currentTable);
 }
 
 bool DatabaseBrowser::setCurrentTable(const QString &name)
@@ -255,7 +290,9 @@ void DatabaseBrowser::loadTable(const QString &name)
                                     "border-radius:8px;padding:1px 6px;'>%2</span>")
                          .arg(QString::fromLatin1(theme::kLine), chip));
     }
-    m_schema->setText(chips.join(QStringLiteral("&nbsp; ")));
+    const QString chipsText = chips.join(QStringLiteral("&nbsp; "));
+    if (m_schema->text() != chipsText)
+        m_schema->setText(chipsText);
 
     QJsonArray rows;
     qint64 total = 0;
@@ -264,6 +301,14 @@ void DatabaseBrowser::loadTable(const QString &name)
         return;
     }
     m_total = total;
+    // 自动刷新每 3 秒来一次：数据没变就只更新页码，表格完全不动（滚动/选中都不跳）
+    if (name == m_cachedTable && m_offset == m_cachedOffset && rows == m_cachedRows) {
+        updatePageLabel();
+        return;
+    }
+    m_cachedTable = name;
+    m_cachedOffset = m_offset;
+    m_cachedRows = rows;
     fillTable(m_rows, columns, rows);
     updatePageLabel();
 }
@@ -274,6 +319,13 @@ void DatabaseBrowser::fillTable(QTableWidget *table, const QJsonArray &columns,
     QStringList headers;
     for (const QJsonValue &value : columns)
         headers.append(value.toObject().value(QStringLiteral("name")).toString());
+
+    // 自动刷新会反复进来：先记住滚动位置与当前格，重建完再放回去，
+    // 否则每 3 秒会被弹回第一行。
+    QScrollBar *bar = table->verticalScrollBar();
+    const int scroll = bar->value();
+    const int keepRow = table->currentRow();
+    const int keepColumn = table->currentColumn();
 
     table->clear();
     table->setColumnCount(headers.size());
@@ -293,6 +345,12 @@ void DatabaseBrowser::fillTable(QTableWidget *table, const QJsonArray &columns,
         if (table->columnWidth(c) > 320)
             table->setColumnWidth(c, 320);
     }
+
+    if (keepRow >= 0 && keepRow < table->rowCount()) {
+        const int maxColumn = qMax(0, static_cast<int>(headers.size()) - 1);
+        table->setCurrentCell(keepRow, qBound(0, keepColumn, maxColumn));
+    }
+    bar->setValue(scroll);
 }
 
 void DatabaseBrowser::updatePageLabel()

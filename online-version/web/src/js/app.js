@@ -252,8 +252,28 @@ function renderDetail(data, stats) {
 }
 
 /* ---------------- 最新场次大卡 ---------------- */
-/* 按场次查看：切换后只刷新“最新一场”卡片 */
-function paintToday(s, leaveNames, specialNames, label, stats) {
+/* 特殊情况：新接口给 { name, note }，旧接口只有名字数组，这里统一成一种形状。
+   「特殊情况」光看名字说明不了什么，备注才是重点。 */
+function normalizeSpecials(raw, legacyNames) {
+  const list = [];
+  if (Array.isArray(raw)) {
+    raw.forEach((item) => {
+      if (typeof item === "string") list.push({ name: item, note: "" });
+      else if (item && item.name) list.push({ name: String(item.name), note: item.note || "" });
+    });
+  }
+  if (!list.length && Array.isArray(legacyNames))
+    legacyNames.forEach((name) => list.push({ name: String(name), note: "" }));
+  return list;
+}
+
+function specialText(item) {
+  const note = (item.note || "").trim();
+  return note ? item.name + "（" + note + "）" : item.name;
+}
+
+/* 按场次查看：切换后刷新“最新一场”卡片 */
+function paintToday(s, leaveNames, specials, label, stats) {
   if (!s) return;
   document.getElementById("todayTitle").textContent =
     s.date + " " + s.course + (label ? " · " + label : "");
@@ -272,10 +292,11 @@ function paintToday(s, leaveNames, specialNames, label, stats) {
   const best = stats && stats.bestStudent ? stats.bestStudent.name : "—";
   const streak = stats && stats.bestStreak ? stats.bestStreak : 0;
   const bits = [];
-  if (leaveNames && leaveNames.length) bits.push("请假：<b>" + leaveNames.join("、") + "</b>");
-  if (specialNames && specialNames.length)
-    bits.push("特殊情况：<b>" + specialNames.join("、") + "</b>");
-  bits.push("全勤之星：<b>" + best + "</b>（连续 " + streak + " 次）");
+  if (leaveNames && leaveNames.length)
+    bits.push("请假：<b>" + leaveNames.map(esc).join("、") + "</b>");
+  if (specials && specials.length)
+    bits.push("特殊情况：<b>" + specials.map((item) => esc(specialText(item))).join("、") + "</b>");
+  bits.push("全勤之星：<b>" + esc(best) + "</b>（连续 " + streak + " 次）");
   document.getElementById("todayNote").innerHTML = bits.join("　·　");
 }
 
@@ -291,13 +312,31 @@ function populateSessionPicker(data, stats) {
   const defaultId = current || String((data.latest && data.latest.session ? data.latest.session.id : data.sessions[data.sessions.length - 1].id));
   picker.value = defaultId;
   picker.dataset.current = defaultId;
+  const hint = document.getElementById("sessionHint");
+  if (hint) hint.textContent = "共 " + data.sessions.length + " 场 · 可回看任意一场";
   if (!picker.dataset.bound) {
     picker.dataset.bound = "1";
-    picker.addEventListener("change", () => {
-      const chosen = (DATA.sessions || []).find((s) => String(s.id) === picker.value);
+    picker.addEventListener("change", async () => {
+      const id = picker.value;
+      const chosen = (DATA.sessions || []).find((s) => String(s.id) === id);
       if (!chosen) return;
-      picker.dataset.current = picker.value;
-      paintToday(chosen, [], [], "历史场次", DATA.stats);
+      picker.dataset.current = id;
+      // 历史场次的请假/特殊情况名单不在主报告里：单场取一次，拿到真名单再画
+      let leaveNames = [];
+      let specials = [];
+      const api = ovApi();
+      if (api && api.request) {
+        try {
+          const detail = await api.request("/api/report/sessions/" + encodeURIComponent(id));
+          leaveNames = Array.isArray(detail.leaveNames) ? detail.leaveNames : [];
+          specials = normalizeSpecials(detail.specials, detail.specialNames);
+        } catch (err) {
+          // 取不到明细就只显示统计，别把整页搞挂
+          if (hint) hint.textContent = "这一场的明细读取失败，只显示统计";
+        }
+      }
+      paintToday(chosen, leaveNames, specials, "历史场次", DATA.stats);
+      if (hint) hint.textContent = "正在看 " + chosen.date + " · 共 " + DATA.sessions.length + " 场";
     });
   }
 }
@@ -330,7 +369,7 @@ function renderToday(data, stats) {
   }
 
   paintToday(s, Array.isArray(L.leaveNames) ? L.leaveNames : [],
-             Array.isArray(L.specialNames) ? L.specialNames : [], L.timeLabel, stats);
+             normalizeSpecials(L.specials, L.specialNames), L.timeLabel, stats);
 }
 
 /* ---------------- KPI ---------------- */
@@ -578,22 +617,38 @@ function renderAlerts(data, stats) {
   const box = document.getElementById("alerts");
   box.innerHTML = "";
   const cards = [];
+  // body 是「带 <b> 的富文本」，动态内容一律先 esc，再把标签拼回去；
+  // 直接 esc 整段会把 <b> 显示成字面量（之前详细视图就是这个样子）。
+  const add = (cls, title, bodyHtml) => cards.push({ cls, title, body: bodyHtml });
 
   data.students.filter((s) => s.status === "bad").forEach((s) =>
-    cards.push({ cls: "crit", title: `${s.name} · 出勤率有点低`, body: `出勤率只有 <b>${s.rate}%</b>（低于 65%），建议找 TA 聊聊最近是不是遇到什么困难了。` }));
+    add("crit", s.name + " · 出勤率有点低",
+        "出勤率只有 <b>" + s.rate + "%</b>（低于 65%），建议找 TA 聊聊最近是不是遇到什么困难了。"));
   data.students.filter((s) => s.status === "warn").forEach((s) =>
-    cards.push({ cls: "warn", title: `${s.name} · 迟到常客`, body: `累计迟到 <b>${s.late}</b> 次，出勤率 <b>${s.rate}%</b>。提醒一下：早八的闹钟可以多定两个。` }));
+    add("warn", s.name + " · 迟到常客",
+        "累计迟到 <b>" + s.late + "</b> 次，出勤率 <b>" + s.rate + "%</b>。提醒一下：早八的闹钟可以多定两个。"));
+
+  // 特殊情况：把备注一起列出来——详细视图要能直接看到「为什么」
+  const latest = data.latest || {};
+  normalizeSpecials(latest.specials, latest.specialNames).forEach((item) => {
+    add("info", item.name + " · 特殊情况",
+        item.note ? "备注：<b>" + esc(item.note) + "</b>"
+                  : "这场记了「特殊情况」，但没填备注，建议补一句原因。");
+  });
 
   const dips = data.sessions.filter((s) => s.rate < 78 && !s.realtime);
   dips.forEach((s) =>
-    cards.push({ cls: "info", title: `${s.date} ${s.course} · 集体摸鱼日`, body: `当天出勤率 <b>${s.rate}%</b>，实到 ${s.present}/${s.total}。看看是不是撞上了什么活动。` }));
+    add("info", s.date + " " + s.course + " · 集体摸鱼日",
+        "当天出勤率 <b>" + s.rate + "%</b>，实到 " + s.present + "/" + s.total +
+        "。看看是不是撞上了什么活动。"));
 
-  if (!cards.length) cards.push({ cls: "info", title: "一切正常", body: "这个周期没有任何预警，继续保持！" });
+  if (!cards.length) add("info", "一切正常", "这个周期没有任何预警，继续保持！");
 
   cards.forEach((c) => {
     const el = document.createElement("div");
-    el.className = `alert-card ${c.cls}`;
-    el.innerHTML = `<div class="a-title">${esc(c.title)}</div><div class="a-body">${esc(c.body)}</div>`;
+    el.className = "alert-card " + c.cls;
+    el.innerHTML = '<div class="a-title">' + esc(c.title) + '</div>' +
+                   '<div class="a-body">' + c.body + '</div>';
     box.appendChild(el);
   });
 }
@@ -769,6 +824,21 @@ function updateAdminLink(user) {
   if (exportBtn) exportBtn.hidden = !isAdmin;
   const reroll = document.getElementById("btnReroll");
   if (reroll) reroll.hidden = !isAdmin;
+
+  // 整块「数据通道」：一个可用按钮都没有时连容器一起隐藏，
+  // 否则页尾会留下一个只有标题的空框（访客/学生视角尤其明显）。
+  const io = document.getElementById("ioSection");
+  if (io) {
+    const anyVisible = ["btnExport", "linkAdmin", "btnReroll"].some((id) => {
+      const el = document.getElementById(id);
+      return el && !el.hidden;
+    });
+    if (!anyVisible) {
+      const msg = document.getElementById("ioMsg");
+      if (msg) msg.textContent = "";
+    }
+    io.hidden = !anyVisible;
+  }
 }
 
 function bindLogout() {

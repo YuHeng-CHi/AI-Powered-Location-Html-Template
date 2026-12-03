@@ -9,6 +9,7 @@
 param(
     [int]$Port = 8092,
     [string]$AdminPassword = 'Cmhmc233.',
+    [string]$Exe = '',
     [switch]$KeepDb
 )
 
@@ -16,7 +17,8 @@ $ErrorActionPreference = 'Stop'
 try { chcp 65001 | Out-Null; [Console]::OutputEncoding = [System.Text.Encoding]::UTF8 } catch { }
 
 $root = Split-Path $PSScriptRoot -Parent
-$exe = Join-Path $root 'build\attendance_server.exe'
+if ($Exe) { $exe = $Exe } else { $exe = Join-Path $root 'build\attendance_server.exe' }
+if (-not [System.IO.Path]::IsPathRooted($exe)) { $exe = Join-Path $root $exe }
 if (-not (Test-Path $exe)) { throw ('未找到可执行文件，请先运行 build.ps1：' + $exe) }
 
 $qtBin = 'D:\AAA_Software\Qt6\6.12.0\msvc2022_64\bin'

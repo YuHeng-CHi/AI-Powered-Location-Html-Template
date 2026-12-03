@@ -1,4 +1,4 @@
-﻿// ============================================================
+// ============================================================
 // service/checkin_service.cpp
 // 职责：签到用例：幂等键、状态规范化、写入考勤并记录事件
 // 约定：入参做校验，失败返回领域结果/错误信息，不抛异常跨越层
@@ -416,6 +416,15 @@ checkin::Result CheckinService::submit(const checkin::Request &originalRequest,
         result.reason = QStringLiteral("write_failed");
         result.message = QStringLiteral("写入考勤失败：") + error;
         return result;
+    }
+
+    // ---- 4.1) 备注随状态一起落库 ----
+    // WPS 推送里的「备注: 去看演唱会」以前只进事件证据，考勤明细的 note 是空的，
+    // 控制台/网页的备注列就永远显示空白。空备注不覆盖已有备注。
+    const QString note = request.note.trimmed();
+    if (!note.isEmpty()
+        && !m_repository.setAttendanceNote(session.id, student.id, note, &error)) {
+        qWarning().noquote() << "checkin: 写入备注失败：" << error;
     }
 
     // ---- 5) 落事件 ----

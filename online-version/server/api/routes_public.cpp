@@ -12,6 +12,7 @@
 //   POST /api/auth/password
 //   GET /api/report
 //   GET /api/report/sessions
+//   GET /api/report/sessions/:id（单场明细：请假 + 特殊情况含备注）
 //   GET /api/report/students
 //   GET /api/export/sessions.csv
 //   GET /api/export/students.csv
@@ -523,6 +524,27 @@ void registerPublicRoutes(Router &router, ApiContext &ctx)
         QJsonObject payload;
         payload.insert(QStringLiteral("total"), total);
         payload.insert(QStringLiteral("sessions"), sessions);
+        return ov::ok(payload);
+    });
+
+    // 报告页「查看场次」下拉：取指定场次的请假名单与特殊情况（含备注）
+    router.add(QStringLiteral("GET"), QStringLiteral("/api/report/sessions/:id"),
+               [ctx](const HttpRequest &request) -> HttpResponse {
+        const ApiCaller caller = resolveCaller(ctx, request);
+        HttpResponse error;
+        if (!requireAuth(caller, &error))
+            return error;
+        const qint64 id = parseIdParam(request);
+        if (id < 0)
+            return badRequest(QStringLiteral("场次 id 无效"));
+
+        bool found = false;
+        QJsonObject payload;
+        QString buildError;
+        if (!ctx.report->sessionDetail(id, &found, &payload, &buildError))
+            return internalError(buildError);
+        if (!found)
+            return notFoundResponse(QStringLiteral("场次不存在"));
         return ov::ok(payload);
     });
 

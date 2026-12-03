@@ -1,4 +1,4 @@
-﻿# 正式发布版 API 契约（v2.2）
+# 正式发布版 API 契约（v2.2）
 
 > 与 v1（演示版）的差异：新增后台管理、数据导入导出、日志、数据库浏览、审计接口；
 > 登录页不再暴露演示账号；报告数据不再有前端兜底副本。
@@ -66,6 +66,7 @@
 | POST | `/api/auth/password` | `{oldPassword,newPassword}`，成功后该用户全部 Token 失效 |
 | GET | `/api/report` | 前台主数据（见下） |
 | GET | `/api/report/sessions?limit=N` | 场次列表，`limit` 默认 30，上限 500 |
+| GET | `/api/report/sessions/:id` | 单场明细：`{session, leaveNames, specials:[{name,note}], timeLabel}`（报告页「查看场次」用） |
 | GET | `/api/report/students?limit=N` | 学生列表，`limit` 默认 200，上限 500 |
 | GET | `/api/export/sessions.csv` | 场次 CSV |
 | GET | `/api/export/students.csv` | 学生 CSV |
@@ -83,8 +84,12 @@
                   "rate": 89.3, "avgTime": "07:52", "weekday": 4, "realtime": true } ],
   "students": [ { "id": 28, "studentNo": "2024010128", "name": "李冠葶", "checkins": 29,
                   "late": 1, "rate": 96.7, "streak": 12, "status": "ok", "onLeave": true } ],
-  "latest": { "session": {}, "seats": [ { "name": "孙政语", "col": 3, "row": 1, "note": null } ],
-              "leaveNames": ["齐桓"], "rows": 6, "cols": ["左侧","中左","中右","右侧"],
+  "latest": { "session": {},
+              "seats": [ { "name": "孙政语", "col": 3, "row": 1, "note": null } ],
+              "leaveNames": ["齐桓"],
+              "specialNames": ["迟钰恒"],
+              "specials": [ { "name": "迟钰恒", "note": "我爱蔡徐坤" } ],
+              "rows": 6, "cols": ["左侧","中左","中右","右侧"],
               "timeLabel": "早八 · 08:00 接龙" }
 }
 ```

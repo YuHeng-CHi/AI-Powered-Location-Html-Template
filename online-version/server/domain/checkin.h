@@ -48,6 +48,9 @@ struct Request
     QString channelUserId;
 
     QString status = QStringLiteral("present");
+    /// 备注（WPS「特殊情况/请假」后面填的那句话）。非空时随考勤一起落库，
+    /// 以前只写进事件证据，导致考勤明细的备注列一直是空的。
+    QString note;
     QDateTime occurredAt;          ///< 空表示"现在"
     double confidence = 1.0;
     QString idempotencyKey;

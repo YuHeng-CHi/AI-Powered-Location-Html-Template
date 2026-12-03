@@ -21,6 +21,7 @@
 #include <QLineEdit>
 #include <QPushButton>
 #include <QSaveFile>
+#include <QScrollBar>
 #include <QTableWidget>
 #include <QVBoxLayout>
 
@@ -28,6 +29,24 @@
 using namespace ov::ui::page;
 
 namespace ov::ui {
+
+namespace {
+
+/// 自动刷新用：两次查询结果是否完全一致（一致就不重建表格，避免闪烁与丢选中）
+bool sameRows(const QVector<StudentRow> &left, const QVector<StudentRow> &right)
+{
+    if (left.size() != right.size())
+        return false;
+    for (int i = 0; i < left.size(); ++i) {
+        if (left.at(i).id != right.at(i).id || left.at(i).studentNo != right.at(i).studentNo
+            || left.at(i).name != right.at(i).name)
+            return false;
+    }
+    return true;
+}
+
+} // namespace
+
 // ============================================================
 // 学生名单
 // ============================================================
@@ -91,19 +110,39 @@ void StudentsPage::setRepository(Repository *repository)
 
 void StudentsPage::refresh()
 {
-    m_rows.clear();
-    m_table->setRowCount(0);
+    reload(false);
+}
+
+void StudentsPage::refreshLive()
+{
+    reload(true);
+}
+
+void StudentsPage::reload(bool keepView)
+{
     if (!m_repository) {
+        m_rows.clear();
+        m_table->setRowCount(0);
         m_info->setText(QStringLiteral("数据库未打开"));
         return;
     }
 
+    QVector<StudentRow> fresh;
     QString error;
-    if (!m_repository->listStudents(m_search->text(), &m_rows, &error)) {
-        m_info->setText(QStringLiteral("读取失败：") + error);
+    if (!m_repository->listStudents(m_search->text(), &fresh, &error)) {
+        // 自动刷新失败时保留界面上已有数据，只在手动刷新时提示错误
+        if (!keepView)
+            m_info->setText(QStringLiteral("读取失败：") + error);
         return;
     }
+    if (keepView && sameRows(fresh, m_rows))
+        return;   // 没变化就别动表格：保住选中行、滚动位置与正在看的行
 
+    const qint64 keepId = keepView ? selectedId() : 0;
+    QScrollBar *bar = m_table->verticalScrollBar();
+    const int scroll = keepView ? bar->value() : 0;
+
+    m_rows = fresh;
     m_table->setRowCount(m_rows.size());
     for (int i = 0; i < m_rows.size(); ++i) {
         const StudentRow &row = m_rows.at(i);
@@ -111,6 +150,18 @@ void StudentsPage::refresh()
         m_table->setItem(i, 1, makeItem(row.name));
     }
     m_table->resizeColumnsToContents();
+
+    if (keepId > 0) {
+        for (int i = 0; i < m_rows.size(); ++i) {
+            if (m_rows.at(i).id == keepId) {
+                m_table->selectRow(i);
+                break;
+            }
+        }
+    }
+    if (keepView)
+        bar->setValue(scroll);
+
     m_info->setText(QStringLiteral("共 %1 名学生 · 双击行可编辑").arg(m_rows.size()));
 }
 

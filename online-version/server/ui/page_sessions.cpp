@@ -21,6 +21,7 @@
 #include <QLineEdit>
 #include <QPushButton>
 #include <QSaveFile>
+#include <QScrollBar>
 #include <QTableWidget>
 #include <QVBoxLayout>
 
@@ -28,6 +29,28 @@
 using namespace ov::ui::page;
 
 namespace ov::ui {
+
+namespace {
+
+/// 自动刷新用：场次行（含统计列）是否完全一致
+bool sameRows(const QVector<SessionRow> &left, const QVector<SessionRow> &right)
+{
+    if (left.size() != right.size())
+        return false;
+    for (int i = 0; i < left.size(); ++i) {
+        const SessionRow &a = left.at(i);
+        const SessionRow &b = right.at(i);
+        if (a.id != b.id || a.date != b.date || a.course != b.course || a.total != b.total
+            || a.present != b.present || a.late != b.late || a.early != b.early
+            || a.absent != b.absent || a.leave != b.leave || a.special != b.special
+            || a.rate != b.rate)
+            return false;
+    }
+    return true;
+}
+
+} // namespace
+
 // ============================================================
 // 考勤场次
 // ============================================================
@@ -97,19 +120,41 @@ void SessionsPage::setRepository(Repository *repository)
 
 void SessionsPage::refresh()
 {
-    m_rows.clear();
-    m_table->setRowCount(0);
+    reload(false);
+}
+
+void SessionsPage::refreshLive()
+{
+    reload(true);
+}
+
+void SessionsPage::reload(bool keepView)
+{
     if (!m_repository) {
+        m_rows.clear();
+        m_table->setRowCount(0);
         m_info->setText(QStringLiteral("数据库未打开"));
         return;
     }
 
+    QVector<SessionRow> fresh;
+    int total = 0;
     QString error;
-    if (!m_repository->listSessions(m_limit, m_offset, &m_rows, &m_total, &error)) {
-        m_info->setText(QStringLiteral("读取失败：") + error);
+    if (!m_repository->listSessions(m_limit, m_offset, &fresh, &total, &error)) {
+        if (!keepView)
+            m_info->setText(QStringLiteral("读取失败：") + error);
         return;
     }
+    if (keepView && sameRows(fresh, m_rows) && total == m_total)
+        return;   // 统计没变化：不重建表格，保住当前页的选中行与滚动位置
 
+    const int keepRow = keepView ? selectedRow() : -1;
+    const qint64 keepId = (keepRow >= 0 && keepRow < m_rows.size()) ? m_rows.at(keepRow).id : 0;
+    QScrollBar *bar = m_table->verticalScrollBar();
+    const int scroll = keepView ? bar->value() : 0;
+
+    m_rows = fresh;
+    m_total = total;
     m_table->setRowCount(m_rows.size());
     for (int i = 0; i < m_rows.size(); ++i) {
         const SessionRow &row = m_rows.at(i);
@@ -126,6 +171,17 @@ void SessionsPage::refresh()
         m_table->setItem(i, 9, makeItem(QStringLiteral("%1%").arg(row.rate, 0, 'f', 1), right));
     }
     m_table->resizeColumnsToContents();
+
+    if (keepId > 0) {
+        for (int i = 0; i < m_rows.size(); ++i) {
+            if (m_rows.at(i).id == keepId) {
+                m_table->selectRow(i);
+                break;
+            }
+        }
+    }
+    if (keepView)
+        bar->setValue(scroll);
 
     const int first = m_total == 0 ? 0 : m_offset + 1;
     const int last = m_offset + m_rows.size();

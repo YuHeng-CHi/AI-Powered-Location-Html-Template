@@ -18,6 +18,7 @@
 
 class QTableWidget;
 class QTableWidgetItem;
+class QWidget;
 
 namespace ov::ui::page {
 
@@ -36,5 +37,9 @@ bool readCsvFile(const QString &path, QVector<QStringList> *rows, QString *error
 /// 在表头里找第一个命中的别名列，找不到返回 -1。
 int findColumn(const QStringList &header, const QStringList &aliases);
 QString cell(const QStringList &row, int index);
+
+/// 焦点是否落在 root 或其子控件里。
+/// 自动刷新据此跳过「用户正在这一屏输入/操作」的情况，避免重建表格打断输入。
+bool focusInside(QWidget *root);
 
 } // namespace ov::ui::page

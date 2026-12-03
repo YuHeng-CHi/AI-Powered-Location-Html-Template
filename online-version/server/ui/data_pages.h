@@ -27,7 +27,10 @@ public:
     explicit StudentsPage(QWidget *parent = nullptr);
 
     void setRepository(Repository *repository);
+    /// 全量刷新（清空重建，用于切换页面/手动刷新）
     void refresh();
+    /// 自动刷新：数据没变就什么都不做，变了才重建并保留选中行与滚动位置
+    void refreshLive();
 
 private slots:
     void onAdd();
@@ -39,6 +42,7 @@ private slots:
 
 private:
     qint64 selectedId() const;
+    void reload(bool keepView);
 
     Repository *m_repository = nullptr;
     std::unique_ptr<AdminService> m_admin;
@@ -55,7 +59,10 @@ public:
     explicit SessionsPage(QWidget *parent = nullptr);
 
     void setRepository(Repository *repository);
+    /// 全量刷新（清空重建，用于切换页面/手动刷新）
     void refresh();
+    /// 自动刷新：数据没变就什么都不做，变了才重建并保留选中行与滚动位置
+    void refreshLive();
 
 signals:
     void attendanceRequested(qint64 sessionId);
@@ -72,6 +79,7 @@ private slots:
 
 private:
     int selectedRow() const;
+    void reload(bool keepView);
 
     Repository *m_repository = nullptr;
     std::unique_ptr<AdminService> m_admin;
@@ -92,6 +100,10 @@ public:
     void setRepository(Repository *repository);
     void reloadSessions();
     void selectSession(qint64 sessionId);
+    /// 自动刷新：场次下拉与考勤明细按需更新；有未保存修改时只提示、不重建表格
+    void refreshLive();
+    /// 当前是否有未保存的修改（自动刷新据此保护用户输入）
+    bool isDirty() const { return m_dirty; }
 
 private slots:
     void onSessionChanged();
@@ -99,7 +111,9 @@ private slots:
     void onMarkAll(int statusIndex);
 
 private:
-    void loadAttendance(qint64 sessionId);
+    void loadAttendance(qint64 sessionId, bool keepView = false);
+    void rebuildTable(bool keepView);
+    void rebuildSessionCombo();
     void refreshMeta();
 
     Repository *m_repository = nullptr;
@@ -120,7 +134,10 @@ public:
     explicit UsersPage(QWidget *parent = nullptr);
 
     void setRepository(Repository *repository);
+    /// 全量刷新（清空重建，用于切换页面/手动刷新）
     void refresh();
+    /// 自动刷新：数据没变就什么都不做，变了才重建并保留选中行与滚动位置
+    void refreshLive();
     void setCurrentUserId(qint64 id) { m_currentUserId = id; }
 
 private slots:
@@ -131,6 +148,7 @@ private slots:
 
 private:
     qint64 selectedId() const;
+    void reload(bool keepView);
 
     Repository *m_repository = nullptr;
     std::unique_ptr<AdminService> m_admin;

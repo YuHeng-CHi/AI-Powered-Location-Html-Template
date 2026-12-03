@@ -161,6 +161,18 @@ powershell -ExecutionPolicy Bypass -File start.ps1 -Headless -Port 8080
 顶栏常驻 **▶ 一键启动服务 / ■ 停止 / 打开浏览器 / 复制地址**，并显示监听地址与端口。
 服务未启动时依然可以浏览和管理数据库（两者解耦）。
 
+### 数据自动刷新（v2.3）
+
+控制台每 **3 秒**把**当前可见页**刷成库里的最新状态，网页 / 手机 / WPS 推送写进来的数据
+（新学生、新场次、考勤变化、暂存池条数、账号最近登录）不用再手动点刷新：
+
+- 只刷新当前页，不浪费 SQL；切到哪一页就先刷哪一页；
+- 内容没变就什么都不做，变了才重建表格——**选中行与滚动位置保持不变**；
+- 不覆盖正在输入的内容：考勤页有未保存的状态/备注时只更新提示（元信息会写「自动刷新已暂停」），
+  WPS 表单正在改名或选定向时不重建行，设置页只在进入时同步一次；
+- 状态栏右下角显示「已更新 HH:mm:ss」，点 **⟳ 自动刷新** 可随时暂停；
+- 「暂存池」窗口自带 3 秒自动刷新（可取消勾选），「流入考勤」等子窗口打开时自动暂停。
+
 命令行参数：
 
 ```
@@ -169,8 +181,9 @@ powershell -ExecutionPolicy Bypass -File start.ps1 -Headless -Port 8080
 --port, -p <port>     监听端口（默认 8080）
 --db, -d <path>       SQLite 路径
 --web-root, -w <dir>  前端静态目录
---tab, -t <page>      控制台启动时打开的页签
-                      overview|logs|database|students|sessions|attendance|users|settings
+--tab, -t <page>      控制台启动时打开的页（侧边导航）
+                      overview|sessions|attendance|wps|students|users|database|logs|settings
+                      （也可以传旧版数字 1-7，按旧页签顺序换算）
 ```
 
 ---
@@ -657,7 +670,7 @@ online-version/
 │  └─ src/{css,js,assets}
 ├─ data/            attendance.db、config.json、backups/
 ├─ logs/            server-YYYYMMDD.log
-├─ tests/           release-smoke.ps1（108 项）、review-mode-check.ps1（42 项）、wps-fixes-check.ps1（31 项）、UI 回归；旧版 e2e 已删除（git 历史可找回）
+├─ tests/           release-smoke.ps1（108 项）、review-mode-check.ps1（42 项）、wps-fixes-check.ps1（33 项）、UI 回归；旧版 e2e 已删除（git 历史可找回）
 └─ docs/            API.md、UI-CONTRACT.md、测试报告.md
 ```
 
@@ -721,7 +734,7 @@ powershell -ExecutionPolicy Bypass -File tests\release-smoke.ps1
 
 UI 回归：`node tests\cdp-admin.mjs`（后台逐页截图）与 `tests\capture-window.ps1`（桌面控制台截图）。
 
-WPS 归档 / 答卷改人 / 限流回归（临时库 + 临时端口，31 项断言）：
+WPS 归档 / 答卷改人 / 备注落库 / 限流回归（临时库 + 临时端口，33 项断言）：
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File tests\wps-fixes-check.ps1

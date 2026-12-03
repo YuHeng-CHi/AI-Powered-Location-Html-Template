@@ -157,9 +157,14 @@ public:
     bool reportSessions(QVector<SessionRow> *out, QString *error) const;
     /// 学生出勤汇总：checkins 降序、学号升序。
     bool reportStudents(int totalSessions, QVector<ReportStudentRow> *out, QString *error) const;
-    /// 最近一场 + 到场座位 + 请假名单 + 特殊情况名单。
+    /// 最近一场 + 到场座位 + 请假名单 + 特殊情况（带备注）。
     bool reportLatest(SessionRow *session, bool *found, QVector<SessionSeatRow> *seats,
-                      QStringList *leaveNames, QStringList *specialNames, QString *error) const;
+                      QStringList *leaveNames, QVector<SpecialCaseRow> *specialCases,
+                      QString *error) const;
+    /// 指定场次的同一份明细（报告页「查看场次」下拉用）。
+    bool sessionReportDetail(qint64 sessionId, SessionRow *session, bool *found,
+                             QStringList *leaveNames, QVector<SpecialCaseRow> *specialCases,
+                             QString *error) const;
     QString teacherDisplayName() const;
 
     // ======================= 集成出箱 =======================

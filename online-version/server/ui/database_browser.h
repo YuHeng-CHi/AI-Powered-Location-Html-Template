@@ -30,6 +30,8 @@ public:
     /// repository 为空表示数据库未打开（界面显示占位提示）。
     void setRepository(Repository *repository);
     void refresh();
+    /// 自动刷新：表结构/行数没变就只重载当前页数据，保留分页位置、滚动与选中格
+    void refreshLive();
     bool setCurrentTable(const QString &name);
 
 private slots:
@@ -60,6 +62,10 @@ private:
     int m_limit = 100;
     int m_offset = 0;
     qint64 m_total = 0;
+    /// 自动刷新缓存：同一张表、同一页、数据没变就不重排表格
+    QString m_cachedTable;
+    int m_cachedOffset = -1;
+    QJsonArray m_cachedRows;
 };
 
 } // namespace ov::ui

@@ -136,7 +136,8 @@ bool StagingService::stage(const QString &aid, const QString &person, const QStr
                     request.sessionId = existing.sessionId;
                     request.studentNo = row.studentNo;
                     request.status = row.status;
-                    request.force = true;  // 改答案发生在归档之后，不受时间窗限制
+                    request.note = row.note;   // 改答案时备注也要跟着改
+                    request.force = true;      // 改答案发生在归档之后，不受时间窗限制
                     request.idempotencyKey = QStringLiteral("wps-stage-%1-edit-%2")
                                                  .arg(existing.id)
                                                  .arg(existing.editCount + 1);
@@ -325,7 +326,8 @@ int StagingService::archive(const QVector<qint64> &ids, qint64 sessionId,
         request.sessionId = sessionId;
         request.studentNo = row.studentNo;
         request.status = row.status;
-        request.force = true;  // 归档天然晚于签到时刻，不该被时间窗挡住
+        request.note = row.note;   // 「备注/请假事由」直接落到考勤明细
+        request.force = true;      // 归档天然晚于签到时刻，不该被时间窗挡住
         request.idempotencyKey = QStringLiteral("wps-stage-%1").arg(row.id);
 
         QJsonObject evidence;

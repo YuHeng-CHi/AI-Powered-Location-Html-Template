@@ -110,20 +110,31 @@ struct CommandLine {
     bool keepConsole = false; ///< GUI 模式也保留控制台窗口（排错用）
 };
 
-/// 控制台标签页名 → 序号（与 MainWindow 中 addTab 的顺序一致）。
+/// 控制台页名 → 侧边导航行号（与 MainWindow::NavRow 一致）。
+/// 数字按旧版 8 页签顺序兼容映射，名字按新版导航（overview/sessions/attendance/wps/...）。
 int tabIndexFromName(const QString &name)
 {
     static const QStringList names = {
-        QStringLiteral("overview"),   QStringLiteral("logs"),       QStringLiteral("database"),
-        QStringLiteral("students"),   QStringLiteral("sessions"),   QStringLiteral("attendance"),
-        QStringLiteral("users"),      QStringLiteral("settings"),
+        QStringLiteral("overview"),   QStringLiteral("sessions"), QStringLiteral("attendance"),
+        QStringLiteral("wps"),        QStringLiteral("students"), QStringLiteral("users"),
+        QStringLiteral("database"),   QStringLiteral("logs"),     QStringLiteral("settings"),
     };
     bool ok = false;
-    const int asNumber = name.toInt(&ok);
-    if (ok)
-        return asNumber;
+    const int legacy = name.toInt(&ok);
+    if (ok) {
+        switch (legacy) {
+        case 1:  return ov::ui::MainWindow::RowLogs;
+        case 2:  return ov::ui::MainWindow::RowDatabase;
+        case 3:  return ov::ui::MainWindow::RowStudents;
+        case 4:  return ov::ui::MainWindow::RowSessions;
+        case 5:  return ov::ui::MainWindow::RowAttendance;
+        case 6:  return ov::ui::MainWindow::RowUsers;
+        case 7:  return ov::ui::MainWindow::RowSettings;
+        default: return ov::ui::MainWindow::RowOverview;
+        }
+    }
     const int index = names.indexOf(name.trimmed().toLower());
-    return index;
+    return index < 0 ? ov::ui::MainWindow::RowOverview : index;
 }
 
 /// 公共参数（GUI 与 headless 各建一次 parser，避免 QCommandLineParser 与 app 生命周期耦合）。

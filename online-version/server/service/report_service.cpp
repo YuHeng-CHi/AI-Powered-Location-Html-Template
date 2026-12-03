@@ -104,9 +104,9 @@ bool ReportService::build(QJsonObject *out, QString *error) const
     bool hasLatest = false;
     QVector<SessionSeatRow> seats;
     QStringList leaveNames;
-    QStringList specialNames;
+    QVector<SpecialCaseRow> specialCases;
     if (!m_repository.reportLatest(&latestSession, &hasLatest, &seats, &leaveNames,
-                                   &specialNames, error))
+                                   &specialCases, error))
         return false;
 
     QJsonObject meta;
@@ -141,10 +141,18 @@ bool ReportService::build(QJsonObject *out, QString *error) const
             leaveArray.append(name);
         latest.insert(QStringLiteral("leaveNames"), leaveArray);
 
-    QJsonArray specialArray;
-    for (const QString &name : specialNames)
-        specialArray.append(name);
-    latest.insert(QStringLiteral("specialNames"), specialArray);
+        // 特殊情况：名字（兼容旧前端）+ 带备注的明细（页面显示「谁、为什么」）
+        QJsonArray specialNameArray;
+        QJsonArray specialArray;
+        for (const SpecialCaseRow &item : specialCases) {
+            specialNameArray.append(item.name);
+            QJsonObject entry;
+            entry.insert(QStringLiteral("name"), item.name);
+            entry.insert(QStringLiteral("note"), item.note);
+            specialArray.append(entry);
+        }
+        latest.insert(QStringLiteral("specialNames"), specialNameArray);
+        latest.insert(QStringLiteral("specials"), specialArray);
         latest.insert(QStringLiteral("rows"), 6);
         QJsonArray cols;
         for (const char *label : {"左侧", "中左", "中右", "右侧"})
@@ -160,6 +168,44 @@ bool ReportService::build(QJsonObject *out, QString *error) const
     out->insert(QStringLiteral("students"), studentArray);
     out->insert(QStringLiteral("latest"),
                 hasLatest ? QJsonValue(latest) : QJsonValue(QJsonValue::Null));
+    return true;
+}
+
+bool ReportService::sessionDetail(qint64 sessionId, bool *found, QJsonObject *out,
+                                   QString *error) const
+{
+    SessionRow session;
+    bool hasSession = false;
+    QStringList leaveNames;
+    QVector<SpecialCaseRow> specialCases;
+    if (!m_repository.sessionReportDetail(sessionId, &session, &hasSession, &leaveNames,
+                                          &specialCases, error)) {
+        return false;
+    }
+    if (found)
+        *found = hasSession;
+    if (!hasSession)
+        return true;
+
+    QJsonArray leaveArray;
+    for (const QString &name : leaveNames)
+        leaveArray.append(name);
+
+    QJsonArray specialArray;
+    for (const SpecialCaseRow &item : specialCases) {
+        QJsonObject entry;
+        entry.insert(QStringLiteral("name"), item.name);
+        entry.insert(QStringLiteral("note"), item.note);
+        specialArray.append(entry);
+    }
+
+    QJsonObject payload;
+    payload.insert(QStringLiteral("session"), sessionJson(session));
+    payload.insert(QStringLiteral("leaveNames"), leaveArray);
+    payload.insert(QStringLiteral("specials"), specialArray);
+    payload.insert(QStringLiteral("timeLabel"), QStringLiteral("历史场次"));
+    if (out)
+        *out = payload;
     return true;
 }
 

@@ -56,7 +56,11 @@
 #include <QStackedWidget>
 #include <QStatusBar>
 #include <QTabWidget>
+#include <QCheckBox>
+#include <QTime>
 #include <QTimer>
+#include <QToolButton>
+#include <QScrollBar>
 #include <QElapsedTimer>
 #include <QUrl>
 #include <QVBoxLayout>
@@ -68,6 +72,16 @@ namespace {
 QString localAddress(quint16 port)
 {
     return QStringLiteral("http://127.0.0.1:%1/").arg(port);
+}
+
+/// 焦点是否在 root（含子控件）里：自动刷新据此跳过"用户正在这一屏操作"的情况。
+bool focusInside(QWidget *root)
+{
+    for (QWidget *widget = QApplication::focusWidget(); widget; widget = widget->parentWidget()) {
+        if (widget == root)
+            return true;
+    }
+    return false;
 }
 
 /// 总览页的统计卡：标题 + 大号数字 + 说明。
@@ -99,21 +113,6 @@ QFrame *makeStatCard(const QString &title, const QString &hint, QLabel **valueLa
     return card;
 }
 
-/// 旧版 8 页签序号（main.cpp tabIndexFromName）→ 新侧边导航行，保持 --tab 参数兼容。
-int navRowFromLegacyTab(int tab)
-{
-    switch (tab) {
-    case 4:  return MainWindow::RowSessions;
-    case 5:  return MainWindow::RowAttendance;
-    case 3:  return MainWindow::RowStudents;
-    case 6:  return MainWindow::RowUsers;
-    case 2:  return MainWindow::RowDatabase;
-    case 1:  return MainWindow::RowLogs;
-    case 7:  return MainWindow::RowSettings;
-    default: return MainWindow::RowOverview;
-    }
-}
-
 } // namespace
 
 MainWindow::MainWindow(const AppPaths &paths, const AppSettings &settings, int startTab,
@@ -138,9 +137,10 @@ MainWindow::MainWindow(const AppPaths &paths, const AppSettings &settings, int s
     wireController();
     refreshAllPages();
 
-    if (m_nav) {
-        const int startRow = navRowFromLegacyTab(startTab);
-        if (startRow > 0 && startRow < m_stack->count())
+    if (m_nav && m_stack) {
+        // --tab 传进来的已经是侧边导航行号（main.cpp 负责名字/旧数字的换算）
+        const int startRow = qBound(0, startTab, m_stack->count() - 1);
+        if (startRow > 0)
             m_nav->setCurrentRow(startRow);
     }
 
@@ -154,6 +154,13 @@ MainWindow::MainWindow(const AppPaths &paths, const AppSettings &settings, int s
     m_statusTimer->setInterval(1000);
     connect(m_statusTimer, &QTimer::timeout, this, &MainWindow::updateStatusBar);
     m_statusTimer->start();
+
+    // 数据自动刷新：网页/手机/隧道推送写库后，控制台自己会把当前页刷成最新。
+    // 只刷「当前可见页」，不碰后台页，避免无谓的 SQL 与界面重排。
+    m_autoRefresh = new QTimer(this);
+    m_autoRefresh->setInterval(3000);
+    connect(m_autoRefresh, &QTimer::timeout, this, &MainWindow::onAutoRefreshTick);
+    m_autoRefresh->start();
 
     // 界面心跳：看门狗据此判断是否被卡住（详见 ui/watchdog.h）
     auto *heartbeat = new QTimer(this);
@@ -286,17 +293,18 @@ void MainWindow::buildUi(const AppSettings &settings)
     m_logPanel = new LogPanel(m_stack);
     addPage(QStringLiteral("📜  运行日志"), m_logPanel);
 
-    addPage(QStringLiteral("⚙️  设置"), buildSettingsPage());
+    m_settingsPage = buildSettingsPage();
+    addPage(QStringLiteral("⚙️  设置"), m_settingsPage);
 
-    // 切页时的顺手刷新：WPS 表单列表、考勤场次下拉保持最新
+    // 切页时立刻刷新目标页：切过去看到的就是最新数据，而不是上次进来时的快照
     connect(m_nav, &QListWidget::currentRowChanged, this, [this](int row) {
         if (row < 0)
             return;
         m_stack->setCurrentIndex(row);
-        if (row == RowWps && m_wpsPage)
-            refreshWpsForms();
-        if (row == RowAttendance && m_attendancePage)
-            m_attendancePage->reloadSessions();
+        refreshCurrentPage();
+        // 设置页是本地表单，只在进入时同步一次库里的值（不参与 3 秒轮询）
+        if (row == RowSettings)
+            reloadSettingsFields();
     });
     m_nav->setCurrentRow(RowOverview);
 
@@ -312,6 +320,24 @@ void MainWindow::buildUi(const AppSettings &settings)
     statusBar()->addWidget(m_statusService);
     statusBar()->addWidget(new QLabel(QStringLiteral("   "), this));
     statusBar()->addWidget(m_statusRequests);
+
+    // 自动刷新开关 + 最近一次更新时间：出问题时能一眼看出数据是不是新的
+    m_statusRefresh = new QLabel(QStringLiteral("自动刷新 · 3 秒"), this);
+    m_statusRefresh->setObjectName(QStringLiteral("hint"));
+    m_autoRefreshButton = new QToolButton(this);
+    m_autoRefreshButton->setText(QStringLiteral("⟳ 自动刷新"));
+    m_autoRefreshButton->setCheckable(true);
+    m_autoRefreshButton->setChecked(true);
+    m_autoRefreshButton->setAutoRaise(true);
+    m_autoRefreshButton->setToolTip(
+        QStringLiteral("每 3 秒把当前页面刷新到最新（网页/手机端写入的数据会自动出现）。\n"
+                       "注意：正在编辑的内容（考勤未保存、WPS 改名）不会被覆盖，"
+                       "需要时点这里暂停。"));
+    connect(m_autoRefreshButton, &QToolButton::toggled, this,
+            &MainWindow::setAutoRefreshEnabled);
+    statusBar()->addPermanentWidget(m_statusRefresh);
+    statusBar()->addPermanentWidget(m_autoRefreshButton);
+
     m_profileHint = new QLabel(this);
     m_profileHint->setObjectName(QStringLiteral("hint"));
     statusBar()->addPermanentWidget(m_profileHint);
@@ -657,25 +683,165 @@ void MainWindow::refreshAllPages()
     if (m_usersPage)
         m_usersPage->setRepository(repository);
 
-    if (repository) {
-        if (m_className)
-            m_className->setText(repository->setting(QStringLiteral("class.name")));
-        if (m_classTerm)
-            m_classTerm->setText(repository->setting(QStringLiteral("class.term")));
-        if (m_classCourse)
-            m_classCourse->setText(repository->setting(QStringLiteral("class.course")));
-        if (m_classTimeLabel)
-            m_classTimeLabel->setText(repository->setting(QStringLiteral("class.timeLabel")));
-        if (m_accessCode)
-            m_accessCode->setText(repository->setting(QStringLiteral("site.accessCode")));
+    if (repository)
         refreshWpsForms();
-        if (m_seedStatusBox) {
-            const QString seed = repository->setting(QStringLiteral("session.defaultStatus"),
-                                                     QStringLiteral("present"));
-            m_seedStatusBox->setCurrentIndex(seed == QLatin1String("absent") ? 1 : 0);
-        }
-    }
+    reloadSettingsFields();
     onRefreshOverview();
+}
+
+void MainWindow::reloadSettingsFields()
+{
+    Repository *repository = m_controller ? m_controller->repository() : nullptr;
+    if (!repository)
+        return;
+    if (m_className)
+        m_className->setText(repository->setting(QStringLiteral("class.name")));
+    if (m_classTerm)
+        m_classTerm->setText(repository->setting(QStringLiteral("class.term")));
+    if (m_classCourse)
+        m_classCourse->setText(repository->setting(QStringLiteral("class.course")));
+    if (m_classTimeLabel)
+        m_classTimeLabel->setText(repository->setting(QStringLiteral("class.timeLabel")));
+    if (m_accessCode)
+        m_accessCode->setText(repository->setting(QStringLiteral("site.accessCode")));
+    if (m_seedStatusBox) {
+        const QString seed = repository->setting(QStringLiteral("session.defaultStatus"),
+                                                 QStringLiteral("present"));
+        m_seedStatusBox->setCurrentIndex(seed == QLatin1String("absent") ? 1 : 0);
+    }
+}
+
+void MainWindow::refreshCurrentPage()
+{
+    const int row = m_nav ? m_nav->currentRow() : RowOverview;
+    switch (row) {
+    case RowOverview:
+        onRefreshOverview();
+        break;
+    case RowSessions:
+        if (m_sessionsPage)
+            m_sessionsPage->refreshLive();
+        break;
+    case RowAttendance:
+        if (m_attendancePage)
+            m_attendancePage->refreshLive();
+        break;
+    case RowWps:
+        refreshWpsFormsLive();
+        break;
+    case RowStudents:
+        if (m_studentsPage)
+            m_studentsPage->refreshLive();
+        break;
+    case RowUsers:
+        if (m_usersPage)
+            m_usersPage->refreshLive();
+        break;
+    case RowDatabase:
+        if (m_databasePage)
+            m_databasePage->refreshLive();
+        break;
+    default:
+        // 日志页由 LogHub 实时推送；设置页是本地表单，不自动覆盖用户输入
+        break;
+    }
+}
+
+void MainWindow::onAutoRefreshTick()
+{
+    if (!m_autoRefreshEnabled || !m_controller || !m_controller->databaseOpen())
+        return;
+
+    // 有模态框（确认框 / 暂存池 / 流入考勤）时先不动页面：避免抢焦点、重排列表
+    if (QApplication::activeModalWidget())
+        return;
+
+    refreshCurrentPage();
+    // 暂存池数量与当前页无关，始终更新：WPS 推送是最需要"立刻看见"的事件
+    updateWpsPoolLabel();
+    if (m_statusRefresh) {
+        m_statusRefresh->setText(QStringLiteral("已更新 %1")
+                                     .arg(QTime::currentTime().toString(
+                                         QStringLiteral("HH:mm:ss"))));
+    }
+}
+
+void MainWindow::setAutoRefreshEnabled(bool enabled)
+{
+    m_autoRefreshEnabled = enabled;
+    if (m_autoRefresh) {
+        if (enabled)
+            m_autoRefresh->start();
+        else
+            m_autoRefresh->stop();
+    }
+    if (m_autoRefreshButton && m_autoRefreshButton->isChecked() != enabled) {
+        const QSignalBlocker blocker(m_autoRefreshButton);
+        m_autoRefreshButton->setChecked(enabled);
+    }
+    if (m_statusRefresh) {
+        m_statusRefresh->setText(enabled ? QStringLiteral("自动刷新 · 3 秒")
+                                         : QStringLiteral("自动刷新已关闭"));
+    }
+    if (enabled)
+        refreshCurrentPage();
+}
+
+void MainWindow::updateWpsPoolLabel()
+{
+    Repository *repository = m_controller ? m_controller->repository() : nullptr;
+    if (!repository || !m_wpsStagingLabel)
+        return;
+    QString error;
+    const int pendingAll = repository->countStagingPending(0, &error);
+    m_wpsStagingLabel->setText(pendingAll > 0
+        ? QStringLiteral("🟡 暂存池 %1 条待处理").arg(pendingAll)
+        : QStringLiteral("🟢 暂存池为空"));
+    m_wpsStagingLabel->setStyleSheet(
+        pendingAll > 0 ? QStringLiteral("color:#8a5a12;font-weight:600")
+                       : QStringLiteral("color:#1f7a6e;font-weight:600"));
+}
+
+void MainWindow::refreshWpsFormsLive()
+{
+    Repository *repository = m_controller ? m_controller->repository() : nullptr;
+    if (!repository || !m_wpsTable)
+        return;
+
+    QString error;
+    QVector<WpsFormRow> forms;
+    if (!repository->listWpsForms(&forms, &error))
+        return;
+
+    QStringList wanted;
+    for (const WpsFormRow &form : forms)
+        wanted << QString::number(form.id);
+    QStringList shown;
+    for (int i = 0; i < m_wpsTable->rowCount(); ++i) {
+        const QTableWidgetItem *item = m_wpsTable->item(i, 0);
+        if (item)
+            shown << QString::number(item->data(Qt::UserRole).toLongLong());
+    }
+
+    // 表单被网页端增删：整表重建；但用户正在这一屏操作时先不动
+    if (wanted != shown) {
+        if (!focusInside(m_wpsTable))
+            refreshWpsForms();
+        return;
+    }
+
+    // 结构没变：只把「待归档」数字就地改掉，不重建控件、不打断改名与定向下拉
+    for (int i = 0; i < m_wpsTable->rowCount(); ++i) {
+        QTableWidgetItem *idItem = m_wpsTable->item(i, 0);
+        QTableWidgetItem *pendingItem = m_wpsTable->item(i, 2);
+        if (!idItem || !pendingItem)
+            continue;
+        const qint64 id = idItem->data(Qt::UserRole).toLongLong();
+        const QString text = QString::number(repository->countStagingPending(id, &error));
+        if (pendingItem->text() != text)
+            pendingItem->setText(text);
+    }
+    updateWpsPoolLabel();
 }
 
 QString MainWindow::serviceUrl() const
@@ -1037,15 +1203,7 @@ void MainWindow::refreshWpsForms()
     m_wpsPopulating = false;
     m_wpsTable->resizeRowsToContents();
 
-    if (m_wpsStagingLabel) {
-        const int pendingAll = repository->countStagingPending(0, &error);
-        m_wpsStagingLabel->setText(pendingAll > 0
-            ? QStringLiteral("🟡 暂存池 %1 条待处理").arg(pendingAll)
-            : QStringLiteral("🟢 暂存池为空"));
-        m_wpsStagingLabel->setStyleSheet(
-            pendingAll > 0 ? QStringLiteral("color:#8a5a12;font-weight:600")
-                           : QStringLiteral("color:#1f7a6e;font-weight:600"));
-    }
+    updateWpsPoolLabel();
     if (m_wpsTunnelLabel) {
         const bool ready = !m_wpsBase.isEmpty();
         m_wpsTunnelLabel->setText(ready ? QStringLiteral("● 已就绪") : QStringLiteral("● 未启动"));
@@ -1191,6 +1349,7 @@ void MainWindow::onAdmitStaging(const StagingRow &row)
     request.sessionId = sessionId;
     request.studentNo = student.studentNo;
     request.status = status;
+    request.note = note;   // 「流入考勤」里填的备注要真的写进考勤明细
     request.force = true;
     request.idempotencyKey =
         QStringLiteral("wps-admit-%1-%2").arg(sessionId).arg(student.studentNo);
@@ -1269,6 +1428,9 @@ void MainWindow::showStagingDialog()
             if (formId <= 0 || row.formId == formId)
                 filtered.append(row);
         }
+        // 自动刷新反复进来：记住滚动位置，别每 3 秒把人弹回顶部
+        QScrollBar *bar = table->verticalScrollBar();
+        const int scroll = bar->value();
         table->setRowCount(filtered.size());
         for (int i = 0; i < filtered.size(); ++i) {
             const StagingRow row = filtered.at(i);
@@ -1301,17 +1463,40 @@ void MainWindow::showStagingDialog()
                 (*reload)();
             });
         }
+        bar->setValue(scroll);
     };
 
     auto *buttons = new QHBoxLayout;
+    auto *autoRefreshBox = new QCheckBox(QStringLiteral("自动刷新（3 秒）"), &dialog);
+    autoRefreshBox->setChecked(true);
+    autoRefreshBox->setToolTip(QStringLiteral("WPS 推送随时会进来，取消勾选可暂停重排"));
     auto *clearAll = new QPushButton(QStringLiteral("全部删除"), &dialog);
     auto *refresh = new QPushButton(QStringLiteral("刷新"), &dialog);
     auto *close = new QPushButton(QStringLiteral("关闭"), &dialog);
+    buttons->addWidget(autoRefreshBox);
     buttons->addWidget(clearAll);
     buttons->addWidget(refresh);
     buttons->addStretch(1);
     buttons->addWidget(close);
     layout->addLayout(buttons);
+
+    // 暂存池是"实时看板"：开着就每 3 秒自己刷新，不用手点「刷新」
+    auto *stagingTimer = new QTimer(&dialog);
+    stagingTimer->setInterval(3000);
+    QObject::connect(stagingTimer, &QTimer::timeout, &dialog, [reload, &dialog]() {
+        // 「流入考勤」等子对话框打开时不重排列表，避免点到刚刷新的另一行
+        if (QApplication::activeModalWidget() != &dialog)
+            return;
+        (*reload)();
+    });
+    QObject::connect(autoRefreshBox, &QCheckBox::toggled, &dialog,
+                     [stagingTimer](bool on) {
+                         if (on)
+                             stagingTimer->start();
+                         else
+                             stagingTimer->stop();
+                     });
+    stagingTimer->start();
 
     QObject::connect(clearAll, &QPushButton::clicked, &dialog,
                      [repository, reload, &dialog]() {
