@@ -1,4 +1,4 @@
-﻿# ============================================================
+# ============================================================
 # start.ps1 · 一键启动（正式发布版）
 #
 #   双击「启动.bat」或执行：
@@ -20,7 +20,8 @@ param(
     [string]$HostAddress = '',
     [string]$Db = '',
     [switch]$NoBuild,
-    [string]$QtDir = $env:CMAKE_PREFIX_PATH
+    [string]$QtDir = $env:CMAKE_PREFIX_PATH,
+    [switch]$KeepConsole
 )
 $ErrorActionPreference = 'Stop'
 try { chcp 65001 | Out-Null; [Console]::OutputEncoding = [System.Text.Encoding]::UTF8 } catch { }
@@ -54,6 +55,10 @@ if ($Headless) { $argList += '--headless' }
 if ($Port -gt 0) { $argList += @('--port', "$Port") }
 if ($HostAddress) { $argList += @('--host', $HostAddress) }
 if ($Db) { $argList += @('--db', $Db) }
+# GUI 模式默认把控制台藏掉（双击直接看不到黑框）；只有 /调试.bat 才要它
+if (-not $Headless) {
+    if ($KeepConsole) { $argList += '--keep-console' } else { $argList += '--hide-console' }
+}
 
 Write-Host ''
 if ($Headless) {

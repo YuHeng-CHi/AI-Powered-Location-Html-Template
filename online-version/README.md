@@ -450,21 +450,26 @@ SetConsoleCP(CP_UTF8);
 
 | 启动方式 | 控制台窗口 |
 | --- | --- |
-| 双击 `启动.bat` | **不显示**（`start.ps1` 用 `-WindowStyle Hidden` 拉起） |
-| 双击 `attendance_server.exe` | **不显示**（程序自己判断控制台是否独占，独占就 `SW_HIDE`） |
-| 从 cmd 里运行 exe | 保留（控制台是共享的，藏了会把你的终端也藏掉） |
+| 双击 `启动.bat` | **不显示**（`start.ps1` 传 `--hide-console`，程序立刻 `SW_HIDE`） |
+| 双击 `attendance_server.exe` | **不显示**（控制台独占 → 自己藏起来） |
+| 从 cmd / 终端里运行 exe | 保留（没带参数时不藏，避免把你自己的终端藏掉） |
 | `启动-无界面.bat` | 保留（服务器模式需要看日志） |
-| `启动-调试.bat` | 保留（排错用） |
+| `启动-调试.bat` | 保留（传 `--keep-console`，排错用） |
 
-程序里区分「独占控制台」和「共享控制台」：
+三种策略，优先级从高到低：
 
 ```cpp
-DWORD owners[8] = {0};
-if (GetConsoleProcessList(owners, 8) <= 1)   // 只有自己 → 双击场景
-    ShowWindow(GetConsoleWindow(), SW_HIDE);
+if (cmd.keepConsole)        { /* 什么都不做：窗口留着 */ }
+else if (cmd.hideConsole)   hideConsoleWindow(true);   // 启动脚本要求：共享控制台也藏
+else                        hideConsoleWindow(false);  // 只在「控制台独占」（双击）时藏
 ```
 
-想保留窗口看日志：`attendance_server.exe --keep-console`，或双击 `启动-调试.bat`。
+`hideConsoleWindow(true)` 是为了掩盖「从 .bat 启动时控制台属于 cmd」这种情况——
+不藏的话，用着 Qt 窗口旁边就挂着一个黑框。想保留窗口看日志：
+`attendance_server.exe --keep-console`，或双击 `启动-调试.bat`。
+
+> 不需要黑框也能看日志：控制台左侧「运行日志」页就是同一份日志（LogHub），
+> 另外全量写在 `logs/server-YYYYMMDD.log` 里。
 
 ## 5.11 空数据状态（重要）
 

@@ -51,17 +51,20 @@ void prepareConsole()
 #endif
 }
 
-/// 隐藏「本进程独占的」控制台窗口（双击 exe 的情况）。
-void hideOwnedConsole()
+/// 隐藏控制台窗口（GUI 模式）。
+/// force=false：只在控制台是本进程独占时才藏（双击 exe），避免把用户自己的终端藏掉；
+/// force=true：启动脚本显式要求（--hide-console），控制台是批处理/父进程的也照藏。
+void hideConsoleWindow(bool force)
 {
 #ifdef Q_OS_WIN
     const HWND handle = GetConsoleWindow();
     if (!handle)
         return;
     DWORD owners[8] = {0};
-    // 从 cmd / bat 启动时控制台还有别的进程，藏着会把用户的终端也藏掉
-    if (GetConsoleProcessList(owners, 8) <= 1)
+    if (force || GetConsoleProcessList(owners, 8) <= 1)
         ShowWindow(handle, SW_HIDE);
+#else
+    Q_UNUSED(force);
 #endif
 }
 
@@ -108,6 +111,7 @@ struct CommandLine {
     QString siteMode; ///< app / review，空表示沿用 config.json
     bool headless = false;
     bool keepConsole = false; ///< GUI 模式也保留控制台窗口（排错用）
+    bool hideConsole = false; ///< GUI 模式立刻隐藏控制台（启动脚本用）
 };
 
 /// 控制台页名 → 侧边导航行号（与 MainWindow::NavRow 一致）。
@@ -177,8 +181,12 @@ void addCommonOptions(QCommandLineParser &parser)
     const QCommandLineOption keepConsoleOption(
         QStringLiteral("keep-console"),
         QStringLiteral("GUI 模式也保留控制台窗口（默认在双击启动时自动隐藏）"));
+    const QCommandLineOption hideConsoleOption(
+        QStringLiteral("hide-console"),
+        QStringLiteral("GUI 模式立刻隐藏控制台窗口（启动脚本用；排错请用 --keep-console）"));
     parser.addOption(siteModeOption);
     parser.addOption(keepConsoleOption);
+    parser.addOption(hideConsoleOption);
 }
 
 /// 必须在 parser.process(app) 之后调用，否则读到的是空值。
@@ -192,6 +200,7 @@ void readCommonOptions(const QCommandLineParser &parser, CommandLine *out)
     out->siteMode = parser.value(QStringLiteral("site-mode")).trimmed().toLower();
     out->headless = parser.isSet(QStringLiteral("headless"));
     out->keepConsole = parser.isSet(QStringLiteral("keep-console"));
+    out->hideConsole = parser.isSet(QStringLiteral("hide-console"));
 }
 
 
@@ -598,9 +607,15 @@ int runGui(int argc, char *argv[])
     CommandLine cmd;
     readCommonOptions(parser, &cmd);
 
-    // 解析完才知道要不要留控制台；默认双击启动时把它藏掉
-    if (!cmd.keepConsole)
-        hideOwnedConsole();
+    // 控制台窗口：能早就早处理，别让黑框闪一下再消失。
+    //   --keep-console 保留（排错）；--hide-console 无条件藏（启动脚本）；否则只在独占时藏（双击 exe）。
+    if (cmd.keepConsole) {
+        // 什么都不做：控制台保持可见，日志也照样打到窗口里
+    } else if (cmd.hideConsole) {
+        hideConsoleWindow(true);
+    } else {
+        hideConsoleWindow(false);
+    }
 
     ov::AppPaths paths;
     QString error;
@@ -613,6 +628,12 @@ int runGui(int argc, char *argv[])
     if (!resolveSettings(cmd, paths, &settings, &error)) {
         QTextStream(stderr) << "错误：" << error << Qt::endl;
         return 2;
+    }
+
+    if (!cmd.keepConsole) {
+        qInfo().noquote()
+            << QStringLiteral("控制台窗口已隐藏：日志在控制台的「运行日志」页，也写入 %1")
+                   .arg(paths.logDir);
     }
 
     app.setStyleSheet(ov::ui::styleSheet());
