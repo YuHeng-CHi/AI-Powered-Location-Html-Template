@@ -676,6 +676,7 @@ online-version/
 ├─ data/            attendance.db、config.json、backups/
 ├─ logs/            server-YYYYMMDD.log
 ├─ tests/           release-smoke.ps1（108 项）、review-mode-check.ps1（42 项）、wps-fixes-check.ps1（33 项）、UI 回归；旧版 e2e 已删除（git 历史可找回）
+├─ scripts/         运维/开发脚本（check-encoding.ps1：检查 .ps1/.bat 的 UTF-8 BOM）
 └─ docs/            ARCHITECTURE.md（架构地图）、CPP-后端写法笔记.md（写法与取舍）、API.md、UI-CONTRACT.md、测试报告.md
 ```
 
