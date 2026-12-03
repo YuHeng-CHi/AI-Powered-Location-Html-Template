@@ -166,6 +166,22 @@ async function main() {
   await openModalCheck('#btnNewSession', 'modal-session');
   await goView('users', 'system');
   await openModalCheck('#btnNewUser', 'modal-user');
+
+  // ---- 删除确认弹窗：点删除 → 弹确认框 → 确定后记录减少 ----
+  cdp.errors = [];
+  const rowsBefore = await evaluate("document.querySelectorAll('#studentRows tr').length");
+  const delClicked = await evaluate("(function(){ var b=document.querySelector('[data-student-del]'); if(!b) return false; b.click(); return true; })()");
+  await sleep(700);
+  const confirmShown = await evaluate("(function(){ var m=document.getElementById('modal'); return m ? m.classList.contains('show') : false; })()");
+  if (delClicked) {
+    await evaluate("(function(){ var b=document.getElementById('modalOk'); if (b) b.click(); return true; })()");
+    await sleep(1800);
+  }
+  const rowsAfter = await evaluate("document.querySelectorAll('#studentRows tr').length");
+  if (!delClicked) fail('confirm-delete', '找不到学生删除按钮');
+  else if (!confirmShown) fail('confirm-delete', '点删除后没有出现确认弹窗');
+  else if (!(rowsAfter < rowsBefore)) fail('confirm-delete', '确认后学生数量没有减少（' + rowsBefore + '→' + rowsAfter + '）');
+  if (cdp.errors.length) fail('confirm-delete', 'JS 异常: ' + cdp.errors[0]);
   cdp.close();
   const ok = failures.length === 0;
   console.log(JSON.stringify({ ok: ok, failures: failures }, null, 2));
