@@ -831,3 +831,6 @@ footer {
   .reveal { animation: none; opacity: 1; transform: none; }
   * { transition-duration: 0.01ms !important; }
 }
+
+/* hidden 属性必须真正隐藏：.btn 等元素声明了 display，会覆盖浏览器默认的 [hidden] 规则 */
+[hidden] { display: none !important; }

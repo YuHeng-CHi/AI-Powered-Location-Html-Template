@@ -82,6 +82,8 @@ bool ServiceController::startService(const QString &host, quint16 port, QString 
     config.host = host;
     config.port = port;
     config.siteMode = m_siteMode;
+    // 可信代理只在服务启动时读一次：改配置后重启服务即可生效
+    config.trustedProxies = AppSettings::load(m_paths).trustedProxies;
 
     auto *thread = new app::ServerThread(config, this);
 

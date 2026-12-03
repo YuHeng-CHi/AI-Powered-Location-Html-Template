@@ -34,6 +34,8 @@ public:
         qint64 maxBodyBytes = 8 * 1024 * 1024;
         /// "app" 或 "review"（审核模式只开放 /space/）
         QString siteMode = QStringLiteral("app");
+        /// 可信反向代理（逗号分隔 IP / IPv4 CIDR），决定是否采信转发头
+        QString trustedProxies = QStringLiteral("127.0.0.1, ::1");
     };
 
     explicit ServerThread(const Config &config, QObject *parent = nullptr);

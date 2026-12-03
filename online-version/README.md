@@ -1,4 +1,4 @@
-﻿﻿# 课堂签到小助手 · 正式发布版
+# 课堂签到小助手 · 正式发布版
 
 校园课堂签到汇总系统（联网版）。Qt6 + C++17 + SQLite 单文件后端，配套 Web 前台、Web 后台管理与 Qt6 桌面控制台。
 
@@ -657,7 +657,7 @@ online-version/
 │  └─ src/{css,js,assets}
 ├─ data/            attendance.db、config.json、backups/
 ├─ logs/            server-YYYYMMDD.log
-├─ tests/           release-smoke.ps1（108 项）、review-mode-check.ps1（42 项）、UI 回归；旧版 e2e 已删除（git 历史可找回）
+├─ tests/           release-smoke.ps1（108 项）、review-mode-check.ps1（42 项）、wps-fixes-check.ps1（31 项）、UI 回归；旧版 e2e 已删除（git 历史可找回）
 └─ docs/            API.md、UI-CONTRACT.md、测试报告.md
 ```
 
@@ -668,9 +668,20 @@ online-version/
 `data/config.json`（桌面控制台首次启动服务时写入）：
 
 ```json
-{ "host": "0.0.0.0", "port": 8080, "autoStartService": true, "openBrowserOnStart": false }
+{
+  "host": "0.0.0.0",
+  "port": 8080,
+  "autoStartService": true,
+  "openBrowserOnStart": false,
+  "siteMode": "app",
+  "trustedProxies": "127.0.0.1, ::1"
+}
 ```
 
+- `trustedProxies`：可信反向代理（逗号分隔的 IP 或 IPv4 CIDR）。**只有来自这些地址的请求**
+  才采信 `X-Forwarded-For` / `X-Real-IP`；直连客户端伪造转发头不会改变限流身份。
+  默认信任本机回环（cpolar / ngrok 等隧道客户端跑在本机）；把服务挂到别的机器/网关后面时，
+  把那个代理地址加进来，否则公网用户会共享代理那一个限流桶；
 - 数据库：`data/attendance.db`（首次启动自动建表 + 种子数据）；
 - 备份：`data/backups/attendance-YYYYMMDD-HHmmss.db`；
 - 日志：`logs/server-YYYYMMDD.log`，按天滚动，同时在内存环形缓冲（4000 条）里供界面实时展示。
@@ -681,7 +692,9 @@ online-version/
 
 - 密码：PBKDF2-HMAC-SHA256，16 字节随机盐、120000 次迭代、常量时间比较；
 - 会话：32 字节随机 Token，7 天（记住我）/ 12 小时（否则），改密即撤销该用户全部 Token；
-- 登录限流：同 IP + 用户名 60 秒内 5 次失败后拒绝；
+- 登录限流：同 IP + 用户名 60 秒内 5 次失败后拒绝；全局限流按「客户端 IP + 接口类别」滑动窗口
+  （`/api/auth/` 10 次/分、其它 API 60 次/分），客户端 IP 只在请求来自 `trustedProxies` 时才取转发头，
+  直连请求一律以 socket 对端地址为准；
 - SQL：全部参数化；数据库浏览的 SQL 控制台只允许 `SELECT/WITH/PRAGMA/EXPLAIN`；
 - 静态资源：目录穿越防护、`nosniff` / `X-Frame-Options: DENY` / `Referrer-Policy: no-referrer`；
 - 日志与响应不输出密码、Token 原文；数据库浏览里 `password_hash` 固定显示 `***`。
@@ -707,6 +720,15 @@ powershell -ExecutionPolicy Bypass -File tests\release-smoke.ps1
 考勤重算、用户管理、日志、数据库、设置、导入导出、备份、改密注销），不动真实数据。
 
 UI 回归：`node tests\cdp-admin.mjs`（后台逐页截图）与 `tests\capture-window.ps1`（桌面控制台截图）。
+
+WPS 归档 / 答卷改人 / 限流回归（临时库 + 临时端口，31 项断言）：
+
+```powershell
+powershell -ExecutionPolicy Bypass -File tests\wps-fixes-check.ps1
+```
+
+覆盖：归档被拒绝时记录留在暂存池并回传原因、归档成功后进入考勤、已归档答卷改人撤销旧学生考勤（其它渠道写的不动）、
+直连伪造 `X-Forwarded-For` 无法换限流桶、可信代理按真实 IP 分桶。
 
 ---
 

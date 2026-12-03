@@ -187,17 +187,42 @@ void registerCheckinWpsRoutes(Router &router, ApiContext &context)
             ids.append(static_cast<qint64>(value.toDouble()));
 
         QString archiveError;
+        QVector<ArchiveFailure> failures;
+        int ignored = 0;
         const int accepted = context.staging->archive(ids, sessionId, caller.describe(),
-                                                      request.peerAddress, &archiveError);
-        if (!archiveError.isEmpty() && accepted == 0)
+                                                      request.peerAddress, &archiveError,
+                                                      &failures, &ignored);
+        // 单条被拒绝属于业务结果：逐条回传原因，记录留在暂存池等老师处理。
+        // 只有在一条都没写进去、也没有单条原因时（例如标记归档失败）才整体报错。
+        if (!archiveError.isEmpty() && accepted == 0 && failures.isEmpty())
             return badRequest(archiveError);
 
+        const int rejected = static_cast<int>(failures.size());
         recordAudit(context, request, caller, QStringLiteral("staging.archive"),
-                    QStringLiteral("归档 %1 条暂存到场次 #%2").arg(accepted).arg(sessionId));
+                    QStringLiteral("归档 %1 条暂存到场次 #%2（忽略重复 %3 条，拒绝 %4 条）")
+                        .arg(accepted)
+                        .arg(sessionId)
+                        .arg(ignored)
+                        .arg(rejected));
+
+        QJsonArray failedItems;
+        for (const ArchiveFailure &failure : failures) {
+            QJsonObject item;
+            item.insert(QStringLiteral("id"), QJsonValue(failure.id));
+            item.insert(QStringLiteral("studentNo"), failure.studentNo);
+            item.insert(QStringLiteral("reason"), failure.reason);
+            item.insert(QStringLiteral("message"), failure.message);
+            failedItems.append(item);
+        }
 
         QJsonObject payload;
         payload.insert(QStringLiteral("accepted"), accepted);
+        payload.insert(QStringLiteral("ignored"), ignored);
+        payload.insert(QStringLiteral("rejected"), rejected);
+        payload.insert(QStringLiteral("failures"), failedItems);
         payload.insert(QStringLiteral("sessionId"), QJsonValue(sessionId));
+        if (!archiveError.isEmpty())
+            payload.insert(QStringLiteral("warning"), archiveError);
         return ov::ok(payload);
     });
 

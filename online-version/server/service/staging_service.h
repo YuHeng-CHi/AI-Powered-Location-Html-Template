@@ -21,6 +21,15 @@ namespace ov {
 class Repository;
 class CheckinService;
 
+/// 归档被拒绝的一条记录：不标记归档、留在暂存池，原因回传给界面。
+struct ArchiveFailure
+{
+    qint64 id = 0;
+    QString studentNo;
+    QString reason;
+    QString message;
+};
+
 class StagingService
 {
 public:
@@ -31,9 +40,12 @@ public:
     bool stage(const QString &aid, const QString &person, const QString &status,
                const QString &note, const QString &rawJson, StagingRow *out, QString *error);
 
-    /// 归档到场次；ids 为空表示全部未归档记录。返回成功写入考勤的条数
+    /// 归档到场次；ids 为空表示全部未归档记录。返回成功写入考勤的条数。
+    /// 只有「签到成功」或「确认是重复记录」的条目才会标记为已归档；
+    /// 被拒绝的条目保持待处理，原因写进暂存记录的 message 与 failures。
     int archive(const QVector<qint64> &ids, qint64 sessionId, const QString &actor,
-                const QString &ip, QString *error);
+                const QString &ip, QString *error,
+                QVector<ArchiveFailure> *failures = nullptr, int *ignoredCount = nullptr);
 
     /// 空闲自动归档：距最后一次推送超过阈值就归档到目标场次
     int sweepAuto(QString *error);
@@ -47,6 +59,13 @@ public:
     qint64 resolveTargetSession(const QString &isoDate, QString *error) const;
 
 private:
+    /// 该场次该学生是否有「不是本条答卷产生」的有效签到；ownerKey 回传最近一次幂等键。
+    bool hasForeignCheckin(qint64 sessionId, qint64 studentId, qint64 stagingId,
+                           QString *ownerKey, QString *error) const;
+    /// 撤销「本条答卷」写给某学生的考勤（只动 wps-stage-<id> 产生的记录）。
+    /// 返回给用户看的说明；无需说明时返回空串。
+    QString revokeAnswerAttendance(const StagingRow &staging, qint64 studentId);
+
     Repository &m_repository;
     CheckinService &m_checkin;
 };

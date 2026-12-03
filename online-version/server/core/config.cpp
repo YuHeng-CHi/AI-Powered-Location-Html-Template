@@ -148,6 +148,8 @@ AppSettings AppSettings::load(const AppPaths &paths, QString *errorMessage)
         if (profile == QLatin1String("local") || profile == QLatin1String("public"))
             settings.profile = profile;
     }
+    if (root.value(QStringLiteral("trustedProxies")).isString())
+        settings.trustedProxies = root.value(QStringLiteral("trustedProxies")).toString().trimmed();
     if (root.value(QStringLiteral("siteMode")).isString()) {
         const QString mode = root.value(QStringLiteral("siteMode")).toString().trimmed().toLower();
         if (mode == QLatin1String("app") || mode == QLatin1String("review"))
@@ -171,6 +173,7 @@ bool AppSettings::save(const AppPaths &paths, QString *errorMessage) const
     root.insert(QStringLiteral("openBrowserOnStart"), openBrowserOnStart);
     root.insert(QStringLiteral("siteMode"), siteMode);
     root.insert(QStringLiteral("profile"), profile);
+    root.insert(QStringLiteral("trustedProxies"), trustedProxies);
 
     QSaveFile file(paths.configFile);
     if (!file.open(QIODevice::WriteOnly)) {

@@ -350,7 +350,15 @@
         method: "POST",
         body: JSON.stringify({ sessionId: Number(sessionId) })
       });
-      toast("已归档 " + (result.accepted || 0) + " 条", "ok");
+      const accepted = result.accepted || 0;
+      const failures = result.failures || [];
+      if (failures.length) {
+        // 被拒绝的记录留在暂存池（原因已写回记录的 message），这里只提示首条
+        toast("已归档 " + accepted + " 条，" + failures.length +
+              " 条被拒绝并保留待处理：" + (failures[0].message || failures[0].reason || ""), "warn");
+      } else {
+        toast("已归档 " + accepted + " 条", "ok");
+      }
       await loadAttendance(sessionId);
       await loadStaging();
     } catch (err) {

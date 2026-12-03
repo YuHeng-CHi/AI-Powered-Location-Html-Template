@@ -41,6 +41,9 @@ struct AppSettings
     /// 运行档位："local" = 本地测试（127.0.0.1:8080，完整应用）；
     ///           "public" = 公网审核（0.0.0.0:80，只开个人空间）。
     QString profile = QStringLiteral("local");
+    /// 可信反向代理（逗号分隔的 IP 或 IPv4 CIDR）。只有来自这些地址的请求才采信
+    /// X-Forwarded-For / X-Real-IP；默认信任本机回环（cpolar 等隧道客户端跑在本机）。
+    QString trustedProxies = QStringLiteral("127.0.0.1, ::1");
 
     /// 是否处于审核模式。
     bool isReviewMode() const { return siteMode.compare(QStringLiteral("review"), Qt::CaseInsensitive) == 0; }

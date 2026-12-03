@@ -188,19 +188,33 @@ bool Repository::updateStagingStudent(qint64 id, const QString &studentNo, qint6
     return true;
 }
 
-QString Repository::acceptedCheckinKeyFor(qint64 sessionId, qint64 studentId, QString *error) const
+QString Repository::latestAcceptedCheckinKeyFor(qint64 sessionId, qint64 studentId,
+                                                QString *error) const
 {
     QSqlQuery query(connection());
     query.prepare(QStringLiteral(
         "SELECT idempotency_key FROM checkin_events "
-        "WHERE session_id = ? AND student_id = ? AND result = 'accepted' ORDER BY id LIMIT 1"));
+        "WHERE session_id = ? AND student_id = ? AND result = 'accepted' ORDER BY id DESC LIMIT 1"));
     query.addBindValue(sessionId);
     query.addBindValue(studentId);
     if (!query.exec()) {
-        setError(error, QStringLiteral("查询已有签到失败："), query);
+        setError(error, QStringLiteral("查询最近一次签到失败："), query);
         return {};
     }
     return query.next() ? query.value(0).toString() : QString();
+}
+
+bool Repository::setStagingMessage(qint64 id, const QString &message, QString *error)
+{
+    QSqlQuery query(connection());
+    query.prepare(QStringLiteral("UPDATE wps_staging SET message = ? WHERE id = ?"));
+    query.addBindValue(message.isNull() ? QString::fromLatin1("") : message);
+    query.addBindValue(id);
+    if (!query.exec()) {
+        setError(error, QStringLiteral("更新暂存提示失败："), query);
+        return false;
+    }
+    return true;
 }
 
 bool Repository::deleteStaging(qint64 id, QString *error)

@@ -1,4 +1,4 @@
-﻿// ============================================================
+// ============================================================
 // db/repository.h
 // 职责：数据访问层：SQL 与仓储实现（一律参数绑定，禁止拼接用户数据）
 // 约定：所有用户输入走 addBindValue；动态表名/列名必须先过白名单再 quoteIdentifier
@@ -79,8 +79,11 @@ public:
     bool listStaging(int limit, bool onlyUnarchived, QVector<StagingRow> *out, QString *error) const;
     bool stagingById(qint64 id, StagingRow *out, QString *error) const;
     bool deleteStaging(qint64 id, QString *error);
-    /// 该场次该学生已「接受」的签到事件幂等键（没有则返回空）
-    QString acceptedCheckinKeyFor(qint64 sessionId, qint64 studentId, QString *error) const;
+    /// 该场次该学生「最近一次接受」的签到事件幂等键（判断考勤当前由谁写入）
+    QString latestAcceptedCheckinKeyFor(qint64 sessionId, qint64 studentId,
+                                        QString *error) const;
+    /// 写回暂存记录的提示信息（归档被拒绝时说明原因，成功后清空）
+    bool setStagingMessage(qint64 id, const QString &message, QString *error);
     /// 清空未归档记录（formId>0 时只清该表单）
     int clearStagingPending(qint64 formId, QString *error);
     /// 删除「所属表单未定向（Free）」且超过 ttlMinutes 的未归档记录
@@ -109,6 +112,8 @@ public:
     bool attendanceOf(qint64 sessionId, qint64 studentId, AttendanceRow *out, QString *error) const;
     bool setAttendance(qint64 sessionId, qint64 studentId, const QString &status, QString *error);
     bool setAttendanceNote(qint64 sessionId, qint64 studentId, const QString &note, QString *error);
+    /// 撤销某场次某学生的考勤明细（答卷改人时用），并重算场次统计。
+    bool removeAttendance(qint64 sessionId, qint64 studentId, QString *error);
     bool setAttendanceBatch(qint64 sessionId,
                             const QVector<QPair<qint64, QString>> &updates, QString *error);
 

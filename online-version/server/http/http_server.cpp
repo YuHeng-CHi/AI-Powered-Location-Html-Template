@@ -1,8 +1,9 @@
-﻿// ============================================================
+// ============================================================
 // http/http_server.cpp
 // 职责：HTTP 服务器：连接生命周期、报文解析、全局限流、路由分发、响应写回
 // 约定：本层只做协议与限流，不承载业务规则
 // ============================================================
+#include "http/client_address.h"
 #include "http/rate_limiter.h"
 #include "http_server.h"
 
@@ -468,12 +469,13 @@ QByteArray buildResponseBytes(const ov::HttpRequest &request, const ov::HttpResp
 class HttpConnection final : public QObject {
 public:
     HttpConnection(QTcpSocket *socket, ov::Router *router, ov::StaticFileServer *staticFiles,
-                   qint64 maxBodyBytes, QObject *parent)
+                   qint64 maxBodyBytes, const QStringList &trustedProxies, QObject *parent)
         : QObject(parent)
         , m_socket(socket)
         , m_router(router)
         , m_staticFiles(staticFiles)
         , m_maxBodyBytes(qMax<qint64>(1, maxBodyBytes))
+        , m_trustedProxies(trustedProxies)
     {
         m_elapsed.start();
         m_readTimer.setSingleShot(true);
@@ -575,43 +577,41 @@ private:
         // 0.5) 限流：按「来源 IP + 接口类别」滑动窗口，超出直接 429。
         //      隧道（cpolar/ngrok）会在 X-Forwarded-For 里带真实用户 IP，
         //      必须用它做键，否则所有公网用户会共享 127.0.0.1 一个桶。
-        //      本机直连（无转发头）属于开发/控制台流量，不限流，避免自测被误伤。
+        //      但转发头只有来自可信代理时才采信（setTrustedProxies）：
+        //      直连客户端伪造这个头换不到新的限流身份，键仍是它自己的地址。
+        //      本机直连（没有采信转发头）属于开发/控制台流量，不限流，避免自测被误伤。
         {
-            QString forwarded = m_request.header(QStringLiteral("x-forwarded-for")).trimmed();
-            if (forwarded.isEmpty())
-                forwarded = m_request.header(QStringLiteral("x-real-ip")).trimmed();
-            // 取「最右一段」：中间代理会把自己的真实来源 IP 追加在末尾，
-            // 客户端自己伪造的 X-Forwarded-For 只会留在左边，用它做键会被绕过限流。
-            if (forwarded.contains(QLatin1Char(',')))
-                forwarded = forwarded.section(QLatin1Char(','), -1, -1).trimmed();
-
             const QString peer = m_request.peerAddress.isEmpty()
                                      ? (m_socket ? m_socket->peerAddress().toString() : QStringLiteral("-"))
                                      : m_request.peerAddress;
-            QString ip = forwarded.isEmpty() ? peer : forwarded;
+            bool forwarded = false;
+            const QString client = ov::http::clientAddress(
+                peer, m_request.header(QStringLiteral("x-forwarded-for")),
+                m_request.header(QStringLiteral("x-real-ip")), m_trustedProxies, &forwarded);
+            const QString ip = client.isEmpty() ? peer : client;
             const bool loopback = ip == QLatin1String("127.0.0.1")
                                   || ip == QLatin1String("::1")
                                   || ip.startsWith(QLatin1String("::ffff:127."))
                                   || ip.isEmpty() || ip == QLatin1String("-");
-            if (loopback && forwarded.isEmpty()) {
-                // 本机直连：只记录，不限流（公网流量一定带 X-Forwarded-For）
+            if (loopback && !forwarded) {
+                // 本机直连：只记录，不限流（公网流量一定经过可信代理并带转发头）
             } else {
-            const RateRule rule = rateRuleFor(m_request.path);
-            int retryAfter = 1;
-            const QString bucket = m_request.path.startsWith(QStringLiteral("/api/auth/"))
-                                       ? QStringLiteral("auth")
-                                       : m_request.path.startsWith(QStringLiteral("/api/"))
-                                             ? QStringLiteral("api")
-                                             : QStringLiteral("static");
-            if (!globalRateLimiter().allow(ip + QLatin1Char('|') + bucket, rule.limit,
-                                           rule.windowSec, &retryAfter)) {
-                response = ov::HttpResponse::error(
-                    429, QStringLiteral("rate_limited"),
-                    utf8Text(u8"请求过于频繁，请稍后再试"));
-                response.setHeader(QStringLiteral("Retry-After"), QString::number(retryAfter));
-                sendResponse(response);
-                return;
-            }
+                const RateRule rule = rateRuleFor(m_request.path);
+                int retryAfter = 1;
+                const QString bucket = m_request.path.startsWith(QStringLiteral("/api/auth/"))
+                                           ? QStringLiteral("auth")
+                                           : m_request.path.startsWith(QStringLiteral("/api/"))
+                                                 ? QStringLiteral("api")
+                                                 : QStringLiteral("static");
+                if (!globalRateLimiter().allow(ip + QLatin1Char('|') + bucket, rule.limit,
+                                               rule.windowSec, &retryAfter)) {
+                    response = ov::HttpResponse::error(
+                        429, QStringLiteral("rate_limited"),
+                        utf8Text(u8"请求过于频繁，请稍后再试"));
+                    response.setHeader(QStringLiteral("Retry-After"), QString::number(retryAfter));
+                    sendResponse(response);
+                    return;
+                }
             }
         }
 
@@ -744,6 +744,8 @@ private:
     ov::Router *m_router = nullptr;
     ov::StaticFileServer *m_staticFiles = nullptr;
     qint64 m_maxBodyBytes = 1024 * 1024;
+    /// 可信反向代理：只有来自这些地址的请求才采信转发头
+    QStringList m_trustedProxies;
     QByteArray m_buffer;
     ov::HttpRequest m_request;
     qint64 m_headerLength = 0;
@@ -824,6 +826,19 @@ bool HttpServer::isListening() const
     return m_server && m_server->isListening();
 }
 
+void HttpServer::setTrustedProxies(const QStringList &proxies)
+{
+    m_trustedProxies = proxies;
+    if (m_trustedProxies.isEmpty()) {
+        // 空配置 = 不信任任何转发头（直连部署最安全）
+        qInfo().noquote() << QStringLiteral("http: 未配置可信代理，转发头一律忽略");
+    } else {
+        qInfo().noquote()
+            << QStringLiteral("http: 可信代理 %1")
+                   .arg(m_trustedProxies.join(QStringLiteral(", ")));
+    }
+}
+
 void HttpServer::setMaxBodyBytes(qint64 bytes)
 {
     m_maxBodyBytes = qMax<qint64>(1, bytes);
@@ -846,7 +861,7 @@ void HttpServer::handleConnection(QTcpSocket *socket)
     if (!socket)
         return;
     socket->setSocketOption(QAbstractSocket::LowDelayOption, 1);
-    new HttpConnection(socket, m_router, m_staticFiles, m_maxBodyBytes, this);
+    new HttpConnection(socket, m_router, m_staticFiles, m_maxBodyBytes, m_trustedProxies, this);
 }
 
 } // namespace ov

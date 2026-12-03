@@ -11,6 +11,7 @@
 
 #include <QObject>
 #include <QString>
+#include <QStringList>
 
 class QTcpServer;
 class QTcpSocket;
@@ -33,6 +34,10 @@ public:
     /// 请求体上限（超过返回 413），默认 1 MiB。
     void setMaxBodyBytes(qint64 bytes);
 
+    /// 可信反向代理列表（IP 或 IPv4 CIDR）。只有来自这些地址的请求才采信
+    /// X-Forwarded-For / X-Real-IP；默认信任本机回环（隧道客户端在本机）。
+    void setTrustedProxies(const QStringList &proxies);
+
 private slots:
     void onNewConnection();
 
@@ -43,6 +48,7 @@ private:
     StaticFileServer *m_staticFiles = nullptr;
     QTcpServer *m_server = nullptr;
     qint64 m_maxBodyBytes = 1024 * 1024;
+    QStringList m_trustedProxies{QStringLiteral("127.0.0.1"), QStringLiteral("::1")};
 };
 
 } // namespace ov

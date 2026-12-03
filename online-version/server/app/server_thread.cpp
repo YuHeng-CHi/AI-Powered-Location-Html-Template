@@ -1,4 +1,4 @@
-﻿// ============================================================
+// ============================================================
 // app/server_thread.cpp
 // 职责：应用装配：启动参数、依赖注入、生命周期
 // ============================================================
@@ -12,6 +12,7 @@
 #include "core/runtime.h"
 #include "db/database.h"
 #include "db/repository.h"
+#include "http/client_address.h"
 #include "http/http_server.h"
 #include "http/router.h"
 #include "http/static_files.h"
@@ -61,6 +62,7 @@ void ServerThread::run()
                                                                : QStringLiteral("app（完整应用）"));
     HttpServer server(&router, &staticFiles);
     server.setMaxBodyBytes(m_config.maxBodyBytes);
+    server.setTrustedProxies(ov::http::parseTrustedProxies(m_config.trustedProxies));
 
     if (!server.listen(m_config.host, m_config.port, &error)) {
         qWarning().noquote() << "server thread: 监听失败：" << error;

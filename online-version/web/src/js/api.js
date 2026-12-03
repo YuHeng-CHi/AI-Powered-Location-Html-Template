@@ -21,41 +21,61 @@
     }
   }
 
-  function safeGet(storage, key) {
-    try { return storage.getItem(key); } catch (err) { return null; }
+  /* 站点存储可能被浏览器策略整体禁用：连 window.localStorage 这个属性本身都会抛异常，
+     所以每次使用都在 try 里取对象，拿不到就当成"没有本地会话"，
+     登录态交给服务端 Cookie 兜底（requireAuth 会先问一次 /api/auth/me）。 */
+  function storage(kind) {
+    try {
+      const box = window[kind];
+      if (!box || typeof box.getItem !== "function") return null;
+      return box;
+    } catch (err) {
+      return null;
+    }
   }
-  function safeSet(storage, key, value) {
-    try { storage.setItem(key, value); return true; } catch (err) { return false; }
+  function localStore() { return storage("localStorage"); }
+  function sessionStore() { return storage("sessionStorage"); }
+
+  function safeGet(box, key) {
+    if (!box) return null;
+    try { return box.getItem(key); } catch (err) { return null; }
   }
-  function safeRemove(storage, key) {
-    try { storage.removeItem(key); } catch (err) { /* 忽略 */ }
+  function safeSet(box, key, value) {
+    if (!box) return false;
+    try { box.setItem(key, value); return true; } catch (err) { return false; }
+  }
+  function safeRemove(box, key) {
+    if (!box) return;
+    try { box.removeItem(key); } catch (err) { /* 忽略 */ }
   }
 
   function getToken() {
-    return safeGet(window.localStorage, TOKEN_KEY) || safeGet(window.sessionStorage, TOKEN_KEY) || null;
+    return safeGet(localStore(), TOKEN_KEY) || safeGet(sessionStore(), TOKEN_KEY) || null;
   }
 
   function getUser() {
-    const raw = safeGet(window.localStorage, USER_KEY) || safeGet(window.sessionStorage, USER_KEY);
+    const raw = safeGet(localStore(), USER_KEY) || safeGet(sessionStore(), USER_KEY);
     if (!raw) return null;
     try { return JSON.parse(raw); } catch (err) { return null; }
   }
 
   function isRemembered() {
-    return !!(safeGet(window.localStorage, TOKEN_KEY) || safeGet(window.localStorage, USER_KEY));
+    const box = localStore();
+    return !!(safeGet(box, TOKEN_KEY) || safeGet(box, USER_KEY));
   }
 
   function setSession(token, user, remember) {
     clearSession();
-    const storage = remember ? window.localStorage : window.sessionStorage;
-    safeSet(storage, TOKEN_KEY, token);
-    if (user) safeSet(storage, USER_KEY, JSON.stringify(user));
+    // 存不进本地也不报错：服务端 Cookie 会话仍然可用
+    const box = remember ? localStore() : sessionStore();
+    safeSet(box, TOKEN_KEY, token);
+    if (user) safeSet(box, USER_KEY, JSON.stringify(user));
   }
 
   function clearSession() {
-    [window.localStorage, window.sessionStorage].forEach((storage) => {
-      safeRemove(storage, TOKEN_KEY);
-      safeRemove(storage, USER_KEY);
+    [localStore(), sessionStore()].forEach((box) => {
+      safeRemove(box, TOKEN_KEY);
+      safeRemove(box, USER_KEY);
     });
   }
 
@@ -168,8 +188,8 @@
       handleUnauthorized: opts.handleUnauthorized !== false,
     });
     if (!data || !data.user) throw new ApiError("服务器返回的用户数据异常", 500, "bad_response");
-    const storage = isRemembered() ? window.localStorage : window.sessionStorage;
-    safeSet(storage, USER_KEY, JSON.stringify(data.user));
+    const box = isRemembered() ? localStore() : sessionStore();
+    safeSet(box, USER_KEY, JSON.stringify(data.user));
     return data.user;
   }
 

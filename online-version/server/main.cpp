@@ -1,4 +1,4 @@
-﻿// ============================================================
+// ============================================================
 // main.cpp
 // 职责：进程入口：解析命令行 → 初始化日志/数据库/服务 → 装配桌面控制台与服务端
 // ============================================================
@@ -9,6 +9,7 @@
 #include "core/runtime.h"
 #include "db/database.h"
 #include "db/repository.h"
+#include "http/client_address.h"
 #include "http/http_server.h"
 #include "http/router.h"
 #include "http/static_files.h"
@@ -522,6 +523,7 @@ int runHeadless(int argc, char *argv[])
     ov::StaticFileServer staticFiles(paths.webRoot, QStringLiteral("login.html"), siteMode);
     ov::HttpServer server(&router, &staticFiles);
     server.setMaxBodyBytes(8 * 1024 * 1024);
+    server.setTrustedProxies(ov::http::parseTrustedProxies(settings.trustedProxies));
 
     QString listenError;
     if (!server.listen(settings.host, settings.port, &listenError)) {

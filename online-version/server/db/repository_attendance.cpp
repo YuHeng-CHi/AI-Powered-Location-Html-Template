@@ -143,6 +143,21 @@ bool Repository::setAttendanceBatch(qint64 sessionId,
 }
 
 
+bool Repository::removeAttendance(qint64 sessionId, qint64 studentId, QString *error)
+{
+    QSqlQuery query(connection());
+    query.prepare(QStringLiteral(
+        "DELETE FROM attendance_records WHERE session_id = ? AND student_id = ?"));
+    query.addBindValue(sessionId);
+    query.addBindValue(studentId);
+    if (!query.exec()) {
+        setError(error, QStringLiteral("撤销考勤失败："), query);
+        return false;
+    }
+    return recomputeSession(sessionId, error);
+}
+
+
 bool Repository::attendanceOf(qint64 sessionId, qint64 studentId, AttendanceRow *out,
                                 QString *error) const
 {
