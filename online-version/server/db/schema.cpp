@@ -539,6 +539,32 @@ CREATE TABLE IF NOT EXISTS wps_forms (
         }
     }
 
+    // 历史暂存记录没有 form_id：如果系统里只有一张表单，就统一归给它
+    {
+        QSqlQuery flagQuery(database);
+        bool migrated = false;
+        if (flagQuery.exec(QStringLiteral(
+                "SELECT value FROM settings WHERE key = 'migrate.staging_form_id'"))
+            && flagQuery.next())
+            migrated = true;
+        if (!migrated) {
+            int formCount = 0;
+            QSqlQuery countQuery(database);
+            if (countQuery.exec(QStringLiteral("SELECT COUNT(*) FROM wps_forms")) && countQuery.next())
+                formCount = countQuery.value(0).toInt();
+            if (formCount == 1) {
+                QSqlQuery update(database);
+                update.exec(QStringLiteral(
+                    "UPDATE wps_staging SET form_id = (SELECT id FROM wps_forms LIMIT 1) "
+                    "WHERE COALESCE(form_id, 0) = 0"));
+            }
+            QSqlQuery mark(database);
+            mark.exec(QStringLiteral(
+                "INSERT OR REPLACE INTO settings(key, value) "
+                "VALUES('migrate.staging_form_id', '1')"));
+        }
+    }
+
     if (!migrateUsersTable(database, errorMessage))
         return false;
 

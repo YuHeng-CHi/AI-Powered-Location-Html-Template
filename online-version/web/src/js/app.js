@@ -253,7 +253,7 @@ function renderDetail(data, stats) {
 
 /* ---------------- 最新场次大卡 ---------------- */
 /* 按场次查看：切换后只刷新“最新一场”卡片 */
-function paintToday(s, leaveNames, label, stats) {
+function paintToday(s, leaveNames, specialNames, label, stats) {
   if (!s) return;
   document.getElementById("todayTitle").textContent =
     s.date + " " + s.course + (label ? " · " + label : "");
@@ -271,9 +271,12 @@ function paintToday(s, leaveNames, label, stats) {
   document.getElementById("todayMeta").innerHTML = meta;
   const best = stats && stats.bestStudent ? stats.bestStudent.name : "—";
   const streak = stats && stats.bestStreak ? stats.bestStreak : 0;
-  document.getElementById("todayNote").innerHTML =
-    (leaveNames && leaveNames.length ? "请假：<b>" + leaveNames.join("、") + "</b>　·　" : "") +
-    "全勤之星：<b>" + best + "</b>（连续 " + streak + " 次）";
+  const bits = [];
+  if (leaveNames && leaveNames.length) bits.push("请假：<b>" + leaveNames.join("、") + "</b>");
+  if (specialNames && specialNames.length)
+    bits.push("特殊情况：<b>" + specialNames.join("、") + "</b>");
+  bits.push("全勤之星：<b>" + best + "</b>（连续 " + streak + " 次）");
+  document.getElementById("todayNote").innerHTML = bits.join("　·　");
 }
 
 function populateSessionPicker(data, stats) {
@@ -294,7 +297,7 @@ function populateSessionPicker(data, stats) {
       const chosen = (DATA.sessions || []).find((s) => String(s.id) === picker.value);
       if (!chosen) return;
       picker.dataset.current = picker.value;
-      paintToday(chosen, [], "历史场次", DATA.stats);
+      paintToday(chosen, [], [], "历史场次", DATA.stats);
     });
   }
 }
@@ -326,7 +329,8 @@ function renderToday(data, stats) {
     return;
   }
 
-  paintToday(s, Array.isArray(L.leaveNames) ? L.leaveNames : [], L.timeLabel, stats);
+  paintToday(s, Array.isArray(L.leaveNames) ? L.leaveNames : [],
+             Array.isArray(L.specialNames) ? L.specialNames : [], L.timeLabel, stats);
 }
 
 /* ---------------- KPI ---------------- */

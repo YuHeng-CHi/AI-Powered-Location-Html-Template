@@ -104,7 +104,9 @@ bool ReportService::build(QJsonObject *out, QString *error) const
     bool hasLatest = false;
     QVector<SessionSeatRow> seats;
     QStringList leaveNames;
-    if (!m_repository.reportLatest(&latestSession, &hasLatest, &seats, &leaveNames, error))
+    QStringList specialNames;
+    if (!m_repository.reportLatest(&latestSession, &hasLatest, &seats, &leaveNames,
+                                   &specialNames, error))
         return false;
 
     QJsonObject meta;
@@ -138,6 +140,11 @@ bool ReportService::build(QJsonObject *out, QString *error) const
         for (const QString &name : leaveNames)
             leaveArray.append(name);
         latest.insert(QStringLiteral("leaveNames"), leaveArray);
+
+    QJsonArray specialArray;
+    for (const QString &name : specialNames)
+        specialArray.append(name);
+    latest.insert(QStringLiteral("specialNames"), specialArray);
         latest.insert(QStringLiteral("rows"), 6);
         QJsonArray cols;
         for (const char *label : {"左侧", "中左", "中右", "右侧"})

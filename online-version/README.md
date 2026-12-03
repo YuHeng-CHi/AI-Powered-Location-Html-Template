@@ -657,7 +657,7 @@ online-version/
 │  └─ src/{css,js,assets}
 ├─ data/            attendance.db、config.json、backups/
 ├─ logs/            server-YYYYMMDD.log
-├─ tests/           release-smoke.ps1、CDP 截图/探针、legacy/
+├─ tests/           release-smoke.ps1（108 项）、review-mode-check.ps1（42 项）、UI 回归；旧版 e2e 已删除（git 历史可找回）
 └─ docs/            API.md、UI-CONTRACT.md、测试报告.md
 ```
 

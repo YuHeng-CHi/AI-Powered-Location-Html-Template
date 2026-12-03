@@ -1536,11 +1536,13 @@ void MainWindow::onRefreshOverview()
     } else {
         m_overviewLatest->setText(
             QStringLiteral("<b style='font-size:15px'>%1 %2</b><br/>"
-                           "到场 %3 / %4 人 · 出勤率 <b>%5%</b>")
+                           "到场 %3 / %4 人 · 请假 %5 · 特殊情况 %6 · 出勤率 <b>%7%</b>")
                 .arg(latest.value(QStringLiteral("date")).toString(),
                      latest.value(QStringLiteral("course")).toString())
                 .arg(latest.value(QStringLiteral("present")).toInt())
                 .arg(latest.value(QStringLiteral("total")).toInt())
+                .arg(latest.value(QStringLiteral("leave")).toInt())
+                .arg(latest.value(QStringLiteral("special")).toInt())
                 .arg(latest.value(QStringLiteral("rate")).toDouble(), 0, 'f', 1));
     }
 

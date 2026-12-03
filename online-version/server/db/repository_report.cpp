@@ -108,7 +108,8 @@ bool Repository::reportStudents(int totalSessions, QVector<ReportStudentRow> *ou
 }
 
 bool Repository::reportLatest(SessionRow *session, bool *found, QVector<SessionSeatRow> *seats,
-                              QStringList *leaveNames, QString *error) const
+                              QStringList *leaveNames, QStringList *specialNames,
+                              QString *error) const
 {
     QSqlQuery query(connection());
     query.prepare(QString::fromUtf8("SELECT ") + QString::fromLatin1(kSessionColumns)
@@ -149,6 +150,22 @@ bool Repository::reportLatest(SessionRow *session, bool *found, QVector<SessionS
             list.append(seat);
         }
         *seats = list;
+    }
+
+    if (specialNames) {
+        QSqlQuery specialQuery(connection());
+        specialQuery.prepare(QStringLiteral(
+            "SELECT st.name FROM attendance_records a JOIN students st ON st.id = a.student_id "
+            "WHERE a.session_id = ? AND a.status = 'special' ORDER BY st.student_no ASC"));
+        specialQuery.addBindValue(row.id);
+        if (!specialQuery.exec()) {
+            setError(error, QStringLiteral("查询特殊情况名单失败："), specialQuery);
+            return false;
+        }
+        QStringList names;
+        while (specialQuery.next())
+            names.append(specialQuery.value(0).toString());
+        *specialNames = names;
     }
 
     if (leaveNames) {

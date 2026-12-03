@@ -41,6 +41,7 @@ QJsonObject toJson(const SessionRow &row)
     object.insert(QStringLiteral("early"), row.early);
     object.insert(QStringLiteral("absent"), row.absent);
     object.insert(QStringLiteral("leave"), row.leave);
+    object.insert(QStringLiteral("special"), row.special);
     object.insert(QStringLiteral("rate"), rules::roundOne(row.rate));
     object.insert(QStringLiteral("avgTime"), row.avgTime);
     object.insert(QStringLiteral("weekday"), row.weekday);

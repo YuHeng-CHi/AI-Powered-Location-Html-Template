@@ -152,9 +152,9 @@ public:
     bool reportSessions(QVector<SessionRow> *out, QString *error) const;
     /// 学生出勤汇总：checkins 降序、学号升序。
     bool reportStudents(int totalSessions, QVector<ReportStudentRow> *out, QString *error) const;
-    /// 最近一场 + 到场座位 + 请假名单。
+    /// 最近一场 + 到场座位 + 请假名单 + 特殊情况名单。
     bool reportLatest(SessionRow *session, bool *found, QVector<SessionSeatRow> *seats,
-                      QStringList *leaveNames, QString *error) const;
+                      QStringList *leaveNames, QStringList *specialNames, QString *error) const;
     QString teacherDisplayName() const;
 
     // ======================= 集成出箱 =======================
