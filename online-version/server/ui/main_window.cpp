@@ -1402,9 +1402,14 @@ void MainWindow::showStagingDialog()
     dialog.resize(640, 430);
     auto *layout = new QVBoxLayout(&dialog);
 
+    // 与 StagingService::staleTtlMinutes() 同一个设置项，别再写死数字
+    int staleTtl = repository->setting(QStringLiteral("wps.stagingTtlMinutes")).toInt();
+    if (staleTtl <= 0)
+        staleTtl = 15;
     auto *hint = new QLabel(
-        QStringLiteral("Free（未定向）表单的暂存记录 3 分钟后自动清理；"
-                       "已定向表单的打卡会实时入库。"),
+        QStringLiteral("Free（未定向）表单的暂存记录 %1 分钟后自动清理；"
+                       "已定向表单的打卡会实时入库。")
+            .arg(staleTtl),
         &dialog);
     hint->setObjectName(QStringLiteral("hint"));
     hint->setWordWrap(true);

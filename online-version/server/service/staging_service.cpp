@@ -387,14 +387,16 @@ int StagingService::archive(const QVector<qint64> &ids, qint64 sessionId,
 
 int StagingService::staleTtlMinutes() const
 {
+    // 「无归属（Free 表单 / 目标场次已删）」暂存记录的保留时长。
+    // 默认 15 分钟：3 分钟太紧，老师还没来得及定向记录就没了。
     const int configured =
         m_repository.setting(QStringLiteral("wps.stagingTtlMinutes")).toInt();
-    return configured > 0 ? configured : 3;
+    return configured > 0 ? configured : 15;
 }
 
 int StagingService::sweepAuto(QString *error)
 {
-    // 先清理「没有归档目标」的陈旧暂存（默认 3 分钟）：
+    // 先清理「没有归档目标」的陈旧暂存（默认 15 分钟）：
     // Free 表单的记录如果没有被定向，留着也没法归档，按约定过期即删。
     const int purged =
         m_repository.deleteStaleFreeStaging(staleTtlMinutes(), nullptr);

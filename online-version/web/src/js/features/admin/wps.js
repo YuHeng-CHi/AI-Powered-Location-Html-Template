@@ -237,7 +237,7 @@
     }
     $("stagingMeta").textContent = pending.length
       ? "共 " + pending.length + " 条待归档；定向表单空闲 " + (data.idleMinutes || 30) +
-        " 分钟后自动归档，无归属记录 " + (data.staleTtlMinutes || 3) + " 分钟后自动清理"
+        " 分钟后自动归档，无归属记录 " + (data.staleTtlMinutes || 15) + " 分钟后自动清理"
       : "暂无待归档记录（WPS 推送会先落到这里）";
     $("btnStagingArchive").disabled = pending.length === 0;
 
