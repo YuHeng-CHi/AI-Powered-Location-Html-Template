@@ -7,6 +7,7 @@
 // 任何点击返回 false 或触发 JS 异常 → 退出码 1。
 // ============================================================
 import fs from 'node:fs';
+import path from 'node:path';
 
 function parseArgs(argv) {
   const out = {};
@@ -45,6 +46,9 @@ class Cdp {
       if (msg.id && self.pending.has(msg.id)) {
         const p = self.pending.get(msg.id); self.pending.delete(msg.id);
         if (msg.error) p.reject(new Error(msg.error.message)); else p.resolve(msg.result);
+      } else if (msg.method === 'Page.javascriptDialogOpening') {
+        // 页面弹原生 confirm/prompt 时自动接受，避免 CDP 求值被阻塞导致偶发失败
+        self.send('Page.handleJavaScriptDialog', { accept: true, promptText: 'ok' }).catch(function () {});
       } else if (msg.method === 'Runtime.exceptionThrown') {
         const d = msg.params.exceptionDetails || {};
         const text = (d.exception && (d.exception.description || d.exception.value)) || d.text || '异常';
@@ -74,6 +78,9 @@ const cdpPort = Number(args['cdp-port'] || 9710);
 const base = String(args.base || 'http://127.0.0.1:8710').replace(/\/$/, '');
 const username = String(args.username || 'admin');
 const password = String(args.password || '');
+const reportPath = args.report ? String(args.report) : '';
+const steps = [];
+function step(name, data) { steps.push({ name: name, data: data }); }
 
 const failures = [];
 function fail(name, msg) { failures.push({ scope: name, message: msg }); }
@@ -118,15 +125,28 @@ async function main() {
     return true;
   }
   async function goView(view, group) {
+    // 切视图后等渲染完成（最多 4 秒），避免偶发时序问题
     const expr = "(function(){ " + (group ? "var g=document.querySelector('[data-group=\"" + group + "\"]'); if(g) g.click();" : "") + " var b=document.querySelector('[data-view=\"" + view + "\"]'); if(b){b.click();return true;} var s=document.querySelector('[data-subview=\"" + view + "\"]'); if(s){s.click();return true;} return false; })()";
     const ok = await evaluate(expr);
-    await sleep(1400);
+    await sleep(1800);
+    for (let i = 0; i < 10; i++) {
+      const visible = await evaluate("(function(){ var el=document.getElementById('view-" + view + "'); return el ? !el.classList.contains('hidden') : false; })()");
+      if (visible) break;
+      await sleep(300);
+    }
     if (!ok) fail('switch-' + view, '无法切换到视图 ' + view);
     return ok;
   }
 
   await goView('wps');
-  await click('[data-save]', 'wps-save');
+  // 等表单行的定向下拉加载出「场次」选项（否则保存会把目标改成 Free 触发确认框）
+  for (let i = 0; i < 15; i++) {
+    const ready = await evaluate("(function(){ var sel=document.querySelector('#wpsFormRows select'); return !!(sel && sel.options && sel.options.length > 1); })()");
+    if (ready) break;
+    await sleep(300);
+  }
+  const wpsSaved = await click('[data-save]', 'wps-save');
+  step('wps-save', { clicked: wpsSaved });
 
 
   // ---- 暂存池「流入考勤」弹窗（预填 + 场次选择 + 确认） ----
@@ -216,11 +236,29 @@ async function main() {
   if (cdp.errors.length) fail('confirm-delete', 'JS 异常: ' + cdp.errors[0]);
   cdp.close();
   const ok = failures.length === 0;
-  console.log(JSON.stringify({ ok: ok, failures: failures }, null, 2));
+  const report = { ok: ok, failures: failures, steps: steps, at: new Date().toISOString() };
+  if (reportPath) {
+    fs.mkdirSync(path.dirname(reportPath), { recursive: true });
+    fs.writeFileSync(reportPath, JSON.stringify(report, null, 2), 'utf8');
+  }
+  console.log(JSON.stringify({ ok: ok, failures: failures, steps: steps }, null, 2));
   if (!ok) process.exit(1);
 }
 
 main().catch(function (e) {
+  try {
+    const report = {
+      ok: false,
+      fatal: String((e && e.stack) || e),
+      failures: failures,
+      steps: steps,
+      at: new Date().toISOString(),
+    };
+    if (reportPath) {
+      fs.mkdirSync(path.dirname(reportPath), { recursive: true });
+      fs.writeFileSync(reportPath, JSON.stringify(report, null, 2), 'utf8');
+    }
+  } catch (writeErr) { /* 忽略报告写入失败 */ }
   console.error('UI_ACTIONS_ERROR ' + (e && e.stack ? e.stack : e));
   process.exit(1);
 });

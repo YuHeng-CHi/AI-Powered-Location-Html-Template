@@ -113,7 +113,8 @@ try {
         Write-Host "→ 按钮动作检查" -ForegroundColor Cyan
         & node (Join-Path $PSScriptRoot "ui-actions.mjs") `
             --cdp-port $CdpPort --base "http://127.0.0.1:$Port" `
-            --username "admin" --password $AdminPassword
+            --username "admin" --password $AdminPassword `
+            --report (Join-Path $root "tests\tmp\ui-actions-report.json")
         $nodeExit = $LASTEXITCODE
     }
 }
