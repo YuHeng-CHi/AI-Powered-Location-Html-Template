@@ -34,14 +34,13 @@
   async function loadWpsForms() {
     const tbody = $("wpsFormRows");
     if (!tbody) return;
-    // 定向场次下拉依赖场次列表，没加载过就先拉一次
-    if (!state.sessions || !state.sessions.length) {
-      try {
-        const sessionsData = await req("/api/admin/sessions?limit=200&offset=0");
-        state.sessions = sessionsData.sessions || [];
-      } catch (err) {
-        state.sessions = [];
-      }
+    // 定向场次下拉依赖场次列表：每次都重新拉一次。
+    // 用缓存会出现「控制台里新建/删除了场次，这里下拉还是旧的」的假象（一次轻量请求，值得）。
+    try {
+      const sessionsData = await req("/api/admin/sessions?limit=200&offset=0");
+      state.sessions = sessionsData.sessions || [];
+    } catch (err) {
+      state.sessions = state.sessions || [];
     }
     let data;
     try {

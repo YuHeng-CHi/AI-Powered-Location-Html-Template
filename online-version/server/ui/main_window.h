@@ -161,6 +161,8 @@ private:
     void closeTunnelsDialog();
     QTableWidget *m_wpsTable = nullptr;
     QLabel *m_wpsInfo = nullptr;
+    /// 「表单 + 场次」的结构签名：自动刷新用它判断 WPS 页的下拉列表是否过期
+    QString m_wpsStructureSig;
 
     // 状态栏
     QLabel *m_statusService = nullptr;

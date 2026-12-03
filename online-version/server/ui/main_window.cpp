@@ -812,21 +812,25 @@ void MainWindow::refreshWpsFormsLive()
     QVector<WpsFormRow> forms;
     if (!repository->listWpsForms(&forms, &error))
         return;
+    QVector<SessionRow> sessions;
+    int total = 0;
+    repository->listSessions(200, 0, &sessions, &total, &error);
 
-    QStringList wanted;
-    for (const WpsFormRow &form : forms)
-        wanted << QString::number(form.id);
-    QStringList shown;
-    for (int i = 0; i < m_wpsTable->rowCount(); ++i) {
-        const QTableWidgetItem *item = m_wpsTable->item(i, 0);
-        if (item)
-            shown << QString::number(item->data(Qt::UserRole).toLongLong());
+    // 结构签名与上次整表刷新时不一致（表单增删、改名、改定向、场次增删）
+    // 就整表重建——否则「定向场次」下拉永远停在旧列表，新建的场次选不到。
+    QStringList sig;
+    for (const WpsFormRow &form : forms) {
+        sig << QStringLiteral("f%1|%2|%3")
+                   .arg(form.id).arg(form.name).arg(form.targetSessionId);
     }
-
-    // 表单被网页端增删：整表重建；但用户正在这一屏操作时先不动
-    if (wanted != shown) {
-        if (!focusInside(m_wpsTable))
-            refreshWpsForms();
+    for (const SessionRow &session : sessions)
+        sig << QStringLiteral("s%1|%2|%3").arg(session.id).arg(session.date, session.course);
+    const bool structureChanged = sig.join(QChar(0x1f)) != m_wpsStructureSig;
+    if (structureChanged) {
+        // 用户正在这一屏改名、或正拉着下拉：先不动，等他点走下一秒再重建
+        if (focusInside(m_wpsTable) || QApplication::activePopupWidget())
+            return;
+        refreshWpsForms();
         return;
     }
 
@@ -1202,6 +1206,17 @@ void MainWindow::refreshWpsForms()
     }
     m_wpsPopulating = false;
     m_wpsTable->resizeRowsToContents();
+
+    // 记下结构签名（表单 id/名称/定向 + 场次列表）：
+    // 自动刷新拿它比对，决定要不要重建整表（下拉里的场次可能被别人新建/删掉）
+    QStringList sig;
+    for (const WpsFormRow &form : forms) {
+        sig << QStringLiteral("f%1|%2|%3")
+                   .arg(form.id).arg(form.name).arg(form.targetSessionId);
+    }
+    for (const SessionRow &session : sessions)
+        sig << QStringLiteral("s%1|%2|%3").arg(session.id).arg(session.date, session.course);
+    m_wpsStructureSig = sig.join(QChar(0x1f));
 
     updateWpsPoolLabel();
     if (m_wpsTunnelLabel) {
