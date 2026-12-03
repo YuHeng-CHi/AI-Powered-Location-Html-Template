@@ -14,6 +14,17 @@ $ErrorActionPreference = 'Stop'
 try { chcp 65001 | Out-Null; [Console]::OutputEncoding = [System.Text.Encoding]::UTF8 } catch { }
 $root = $PSScriptRoot
 
+# 编码检查：含中文的 .ps1/.bat 必须带 UTF-8 BOM。
+# 没有 BOM 时 Windows PowerShell 5.1 会按 GBK 解码 → 中文乱码、甚至整段语法错误
+# （启动.bat / start.ps1 已经被这个坑坑过两次）。检查不过直接失败，别把坏脚本发出去。
+$encodingCheck = Join-Path $root 'scripts\check-encoding.ps1'
+if (Test-Path $encodingCheck) {
+    & $encodingCheck
+    if ($LASTEXITCODE -ne 0) {
+        throw '脚本编码检查未通过（见上）。修复：powershell -ExecutionPolicy Bypass -File scripts\check-encoding.ps1 -Fix'
+    }
+}
+
 function Test-QtDir([string]$dir) {
     if (-not $dir) { return $false }
     return (Test-Path (Join-Path $dir 'lib\cmake\Qt6\Qt6Config.cmake'))

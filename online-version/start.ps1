@@ -77,6 +77,8 @@ if ($Headless) {
     Start-Process @startParams
 }
 
-if ($isDoubleClick -and -not $Headless) {
+# 只有「调试：保留控制台」时才停一下让用户看输出；
+# 正常启动时窗口要尽快消失（.bat 的窗口停留时间就是这个脚本的执行时间）。
+if ($KeepConsole) {
     Start-Sleep -Seconds 2
 }
