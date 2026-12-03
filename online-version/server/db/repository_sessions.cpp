@@ -275,7 +275,9 @@ bool Repository::recomputeSession(qint64 id, QString *error)
         else if (status == QLatin1String("special"))
             stats.special = count;
     }
-    stats.rate = stats.total > 0 ? roundOne(stats.present * 100.0 / stats.total) : 0.0;
+    // 分母剔除请假与特殊情况（与 attendance_rules::StatusCounts::rate 口径一致）
+    const int denominator = stats.total - stats.leave - stats.special;
+    stats.rate = denominator > 0 ? roundOne(stats.present * 100.0 / denominator) : 0.0;
     return applySessionStats(id, stats, error);
 }
 

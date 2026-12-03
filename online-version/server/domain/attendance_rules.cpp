@@ -44,8 +44,9 @@ double StatusCounts::absentRate() const
 
 double StatusCounts::rate() const
 {
-    const int sum = total();
-    return sum > 0 ? roundOne(present * 100.0 / sum) : 0.0;
+    // 出勤率 = 实到 / (应到 - 请假 - 特殊情况)：请假与特殊情况属于「获批缺席」，不拉低出勤率
+    const int denominator = total() - leave - special;
+    return denominator > 0 ? roundOne(present * 100.0 / denominator) : 0.0;
 }
 
 QStringList statusKeys()

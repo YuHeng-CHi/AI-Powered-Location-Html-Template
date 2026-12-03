@@ -210,8 +210,12 @@ void AttendancePage::refreshMeta()
         if (counts.value(label) > 0)
             bits.append(QStringLiteral("%1 %2").arg(label).arg(counts.value(label)));
     }
-    const int present = counts.value(QStringLiteral("正常"));
-    const double rate = total > 0 ? (present * 100.0 / total) : 0.0;
+    // 标签已统一为「已到」；出勤率分母剔除请假与特殊情况
+    const int present = counts.value(QStringLiteral("已到"));
+    const int leaveCount = counts.value(QStringLiteral("请假"));
+    const int specialCount = counts.value(QStringLiteral("特殊情况"));
+    const int denominator = total - leaveCount - specialCount;
+    const double rate = denominator > 0 ? (present * 100.0 / denominator) : 0.0;
 
     m_meta->setText(QStringLiteral("应到 %1 人 · %2 · 出勤率 %3%%4")
                         .arg(total)

@@ -108,7 +108,8 @@ const QStringList &sessionCsvHeader()
     static const QStringList header = {
         QStringLiteral("日期"), QStringLiteral("课程"), QStringLiteral("应到"),
         QStringLiteral("实到"), QStringLiteral("迟到"), QStringLiteral("早退"),
-        QStringLiteral("缺勤"), QStringLiteral("请假"), QStringLiteral("出勤率(%)"),
+        QStringLiteral("缺勤"), QStringLiteral("请假"), QStringLiteral("特殊情况"),
+        QStringLiteral("出勤率(%)"),
     };
     return header;
 }
@@ -133,6 +134,7 @@ QStringList sessionCsvRow(const QJsonObject &session)
             QString::number(session.value(QStringLiteral("early")).toInt()),
             QString::number(session.value(QStringLiteral("absent")).toInt()),
             QString::number(session.value(QStringLiteral("leave")).toInt()),
+            QString::number(session.value(QStringLiteral("special")).toInt()),
             QString::number(session.value(QStringLiteral("rate")).toDouble(), 'f', 1)};
 }
 

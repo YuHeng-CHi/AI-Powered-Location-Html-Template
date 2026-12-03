@@ -65,6 +65,8 @@ bool Repository::reportStudents(int totalSessions, QVector<ReportStudentRow> *ou
             "  COALESCE(SUM(CASE WHEN a.status IN ('present','late','early') THEN 1 ELSE 0 END), 0) "
             "    AS checkins, "
             "  COALESCE(SUM(CASE WHEN a.status = 'late' THEN 1 ELSE 0 END), 0) AS late_count, "
+            "  COALESCE(SUM(CASE WHEN a.status = 'leave' THEN 1 ELSE 0 END), 0) AS leave_count, "
+            "  COALESCE(SUM(CASE WHEN a.status = 'special' THEN 1 ELSE 0 END), 0) AS special_count, "
             "  (SELECT COUNT(*) FROM attendance_records a2 "
             "     WHERE a2.student_id = st.id "
             "       AND a2.session_id > COALESCE(("
@@ -90,10 +92,14 @@ bool Repository::reportStudents(int totalSessions, QVector<ReportStudentRow> *ou
         row.name = query.value(2).toString();
         row.checkins = query.value(3).toInt();
         row.late = query.value(4).toInt();
-        row.rate = totalSessions > 0 ? rules::roundOne(row.checkins * 100.0 / totalSessions) : 0.0;
-        row.streak = query.value(5).toInt();
+        // 出勤率分母剔除该学生的请假与特殊情况场次（与场次口径一致）
+        const int leaveCount = query.value(5).toInt();
+        const int specialCount = query.value(6).toInt();
+        const int denominator = totalSessions - leaveCount - specialCount;
+        row.rate = denominator > 0 ? rules::roundOne(row.checkins * 100.0 / denominator) : 0.0;
+        row.streak = query.value(7).toInt();
         row.status = rules::statusForRate(row.rate);
-        row.onLeave = query.value(6).toString() == QLatin1String("leave");
+        row.onLeave = query.value(8).toString() == QLatin1String("leave");
         rows.append(row);
     }
     if (out)

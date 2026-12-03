@@ -514,6 +514,31 @@ CREATE TABLE IF NOT EXISTS wps_forms (
         }
     }
 
+    // 出勤率口径变更（分母剔除请假/特殊情况）：历史场次按新公式回填一次
+    {
+        QSqlQuery flagQuery(database);
+        bool migrated = false;
+        if (flagQuery.exec(QStringLiteral(
+                "SELECT value FROM settings WHERE key = 'migrate.rate_v2'"))
+            && flagQuery.next())
+            migrated = true;
+        if (!migrated) {
+            QSqlQuery update(database);
+            if (!update.exec(QStringLiteral(
+                    "UPDATE checkin_sessions SET rate = CASE "
+                    "WHEN (total - leave_count - special_count) > 0 "
+                    "THEN ROUND(present * 100.0 / (total - leave_count - special_count), 1) "
+                    "ELSE 0 END"))) {
+                if (errorMessage)
+                    *errorMessage = QStringLiteral("回填出勤率失败：") + update.lastError().text();
+                return false;
+            }
+            QSqlQuery mark(database);
+            mark.exec(QStringLiteral(
+                "INSERT OR REPLACE INTO settings(key, value) VALUES('migrate.rate_v2', '1')"));
+        }
+    }
+
     if (!migrateUsersTable(database, errorMessage))
         return false;
 

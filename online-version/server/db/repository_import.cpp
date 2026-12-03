@@ -193,16 +193,20 @@ bool Repository::importSessions(const QJsonArray &rows, int *inserted, int *upda
         stats.early = jsonInt(row, QStringLiteral("early"));
         stats.absent = jsonInt(row, QStringLiteral("absent"));
         stats.leave = jsonInt(row, QStringLiteral("leave"));
+        stats.special = jsonInt(row, QStringLiteral("special"));
         stats.total = jsonInt(row, QStringLiteral("total"),
                               stats.present + stats.late + stats.early + stats.absent
-                                  + stats.leave);
+                                  + stats.leave + stats.special);
         if (stats.total <= 0 || stats.present + stats.late + stats.early + stats.absent
-                + stats.leave != stats.total) {
+                + stats.leave + stats.special != stats.total) {
             database.rollback();
             setError(error, QStringLiteral("场次统计不自洽（各项之和应等于应到人数）：") + dateText);
             return false;
         }
-        stats.rate = roundOne(stats.present * 100.0 / stats.total);
+        {
+            const int denominator = stats.total - stats.leave - stats.special;
+            stats.rate = denominator > 0 ? roundOne(stats.present * 100.0 / denominator) : 0.0;
+        }
         stats.avgTime = nonNull(row.value(QStringLiteral("avgTime")).toString()).trimmed();
         stats.realtime = jsonBool(row, QStringLiteral("realtime"), false);
         stats.date = date.toString(Qt::ISODate);

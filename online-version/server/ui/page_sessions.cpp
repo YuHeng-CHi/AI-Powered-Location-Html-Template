@@ -60,7 +60,8 @@ SessionsPage::SessionsPage(QWidget *parent)
     m_table = new QTableWidget(this);
     prepareTable(m_table, {QStringLiteral("日期"), QStringLiteral("课程"), QStringLiteral("应到"),
                            QStringLiteral("实到"), QStringLiteral("迟到"), QStringLiteral("早退"),
-                           QStringLiteral("缺勤"), QStringLiteral("请假"), QStringLiteral("出勤率")});
+                           QStringLiteral("缺勤"), QStringLiteral("请假"), QStringLiteral("特殊情况"),
+                           QStringLiteral("出勤率")});
     layout->addWidget(m_table, 1);
 
     auto *footer = new QHBoxLayout;
@@ -121,7 +122,8 @@ void SessionsPage::refresh()
         m_table->setItem(i, 5, makeItem(QString::number(row.early), right));
         m_table->setItem(i, 6, makeItem(QString::number(row.absent), right));
         m_table->setItem(i, 7, makeItem(QString::number(row.leave), right));
-        m_table->setItem(i, 8, makeItem(QStringLiteral("%1%").arg(row.rate, 0, 'f', 1), right));
+        m_table->setItem(i, 8, makeItem(QString::number(row.special), right));
+        m_table->setItem(i, 9, makeItem(QStringLiteral("%1%").arg(row.rate, 0, 'f', 1), right));
     }
     m_table->resizeColumnsToContents();
 
@@ -345,6 +347,7 @@ void SessionsPage::onExport()
                         QString::number(row.early),
                         QString::number(row.absent),
                         QString::number(row.leave),
+                        QString::number(row.special),
                         QString::number(row.rate, 'f', 1),
                         row.avgTime});
     }
@@ -362,8 +365,8 @@ void SessionsPage::onExport()
     }
     file.write(buildCsv({QStringLiteral("日期"), QStringLiteral("课程"), QStringLiteral("应到"),
                          QStringLiteral("实到"), QStringLiteral("迟到"), QStringLiteral("早退"),
-                         QStringLiteral("缺勤"), QStringLiteral("请假"), QStringLiteral("出勤率(%)"),
-                         QStringLiteral("签到时间")},
+                         QStringLiteral("缺勤"), QStringLiteral("请假"), QStringLiteral("特殊情况"),
+                         QStringLiteral("出勤率(%)"), QStringLiteral("签到时间")},
                         csvRows));
     file.commit();
     notify(this, QStringLiteral("已导出"),

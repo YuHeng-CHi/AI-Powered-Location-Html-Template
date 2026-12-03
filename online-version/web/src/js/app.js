@@ -184,8 +184,10 @@ function computeStats(data) {
   const totalAbsent = sessions.reduce((s, x) => s + x.absent, 0);
   const totalLeave = sessions.reduce((s, x) => s + (x.leave || 0), 0);
   const totalSpecial = sessions.reduce((s, x) => s + (x.special || 0), 0);
+  // 出勤率 = 实到 / (应到 - 请假 - 特殊情况)：与后端口径一致
   // 没有任何场次时 totalSlots 为 0，直接相除会得到 NaN（页面显示 "NaN%"）
-  const avgRate = totalSlots > 0 ? +(totalPresent / totalSlots * 100).toFixed(1) : 0;
+  const attendanceBase = totalSlots - totalLeave - totalSpecial;
+  const avgRate = attendanceBase > 0 ? +(totalPresent / attendanceBase * 100).toFixed(1) : 0;
 
   const latePersons = students.filter((s) => s.late > 5).length;
   const absentPersons = students.filter((s) => s.rate < 65).length;
@@ -193,7 +195,7 @@ function computeStats(data) {
   const bestStudent = students.find((s) => s.streak === bestStreak) || { name: "—" };
 
   return {
-    totalSlots, totalPresent, totalLate, totalEarly, totalAbsent, totalLeave,
+    totalSlots, totalPresent, totalLate, totalEarly, totalAbsent, totalLeave, totalSpecial,
     avgRate, latePersons, absentPersons, bestStreak, bestStudent,
   };
 }
@@ -389,6 +391,7 @@ function renderDonut(data, stats) {
     { label: "迟到", value: stats.totalLate, color: CHART_COLORS.amber },
     { label: "早退", value: stats.totalEarly, color: CHART_COLORS.magenta },
     { label: "请假", value: stats.totalLeave, color: CHART_COLORS.cyan },
+    { label: "特殊情况", value: stats.totalSpecial, color: CHART_COLORS.amber },
     { label: "缺勤", value: stats.totalAbsent, color: CHART_COLORS.red },
   ].filter((s) => s.value > 0);
   donutChart(resetCanvas("donutChart"), segs, "总人次");
