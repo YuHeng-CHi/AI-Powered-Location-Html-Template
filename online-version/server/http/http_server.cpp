@@ -1,4 +1,4 @@
-// ============================================================
+﻿// ============================================================
 // http/http_server.cpp
 // 职责：HTTP 服务器：连接生命周期、报文解析、全局限流、路由分发、响应写回
 // 约定：本层只做协议与限流，不承载业务规则
@@ -762,6 +762,13 @@ HttpServer::HttpServer(Router *router, StaticFileServer *staticFiles, QObject *p
     , m_router(router)
     , m_staticFiles(staticFiles)
 {
+    // 限流桶清理：每 5 分钟丢弃 10 分钟没有动静的 IP 桶，避免长期运行内存缓慢增长
+    auto *ratePruneTimer = new QTimer(this);
+    ratePruneTimer->setInterval(5 * 60 * 1000);
+    QObject::connect(ratePruneTimer, &QTimer::timeout, this, []() {
+        globalRateLimiter().prune();
+    });
+    ratePruneTimer->start();
 }
 
 HttpServer::~HttpServer()
