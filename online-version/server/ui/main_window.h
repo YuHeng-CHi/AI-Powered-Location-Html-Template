@@ -83,7 +83,8 @@ private slots:
 private:
     void buildUi(const AppSettings &settings);
     /// 按「本地测试 / 公网审核」档位填好地址、端口与站点模式。
-    void applyProfile(const QString &profile);
+    /// applyDefaults=false 时只更新提示文案（启动时用：不要覆盖上次保存的端口）。
+    void applyProfile(const QString &profile, bool applyDefaults = true);
     QString currentProfile() const;
     QWidget *buildOverviewPage();
     QWidget *buildSettingsPage();

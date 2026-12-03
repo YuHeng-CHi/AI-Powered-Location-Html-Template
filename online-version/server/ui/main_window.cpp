@@ -349,7 +349,9 @@ void MainWindow::buildUi(const AppSettings &settings)
         const int index = m_profileBox->findData(settings.profile);
         m_profileBox->setCurrentIndex(index >= 0 ? index : 0);
     }
-    applyProfile(currentProfile());
+    // 启动时只更新提示，不套档位默认值——否则上次保存的端口（比如 8089）
+    // 每次启动都会被改回 8080，而 8080 经常被别的服务占着。
+    applyProfile(currentProfile(), false);
 
     connect(m_profileBox, &QComboBox::currentIndexChanged, this, [this](int) {
         applyProfile(currentProfile());
@@ -1647,25 +1649,27 @@ QString MainWindow::currentProfile() const
     return value.isEmpty() ? QStringLiteral("local") : value;
 }
 
-void MainWindow::applyProfile(const QString &profile)
+void MainWindow::applyProfile(const QString &profile, bool applyDefaults)
 {
     const bool isPublic = profile.compare(QStringLiteral("public"), Qt::CaseInsensitive) == 0;
 
     // 档位决定监听参数与站点模式，避免"公网审核却开着登录页"这类错配。
-    if (isPublic) {
-        m_hostEdit->setText(QStringLiteral("0.0.0.0"));
-        m_portSpin->setValue(80);
-        m_controller->setSiteMode(QStringLiteral("review"));
-    } else {
-        m_hostEdit->setText(QStringLiteral("127.0.0.1"));
-        m_portSpin->setValue(8080);
-        m_controller->setSiteMode(QStringLiteral("app"));
+    // 只有用户主动切档位才套默认值；启动时保留 config.json 里的地址与端口。
+    if (applyDefaults) {
+        if (isPublic) {
+            m_hostEdit->setText(QStringLiteral("0.0.0.0"));
+            m_portSpin->setValue(80);
+            m_controller->setSiteMode(QStringLiteral("review"));
+        } else {
+            m_hostEdit->setText(QStringLiteral("127.0.0.1"));
+            m_portSpin->setValue(8080);
+            m_controller->setSiteMode(QStringLiteral("app"));
+        }
     }
 
     if (m_profileHint) {
-        m_profileHint->setText(isPublic
-            ? QStringLiteral("公网审核 · 80 · 只开 /space/")
-            : QStringLiteral("本地测试 · 8080 · 完整应用"));
+        m_profileHint->setText(isPublic ? QStringLiteral("公网审核 · 只开 /space/")
+                                        : QStringLiteral("本地测试 · 完整应用"));
     }
 
     // 运行中不允许改监听参数，避免"看着改了其实没生效"
@@ -1752,6 +1756,15 @@ void MainWindow::updateStatusBar()
                                   .arg(ServerRuntime::instance().requestCount())
                                   .arg(ServerRuntime::instance().errorCount()));
     m_statusDb->setText(QStringLiteral("数据库：%1").arg(QFileInfo(m_paths.dbPath).fileName()));
+    // 档位提示跟着真实输入框走，避免「显示 8080、实际用 8089」这种误会
+    if (m_profileHint && m_hostEdit && m_portSpin) {
+        m_profileHint->setText(QStringLiteral("%1 · %2:%3")
+                                   .arg(currentProfile() == QLatin1String("public")
+                                            ? QStringLiteral("公网审核")
+                                            : QStringLiteral("本地测试"),
+                                        m_hostEdit->text().trimmed(),
+                                        QString::number(m_portSpin->value())));
+    }
 }
 
 void MainWindow::onRefreshOverview()
