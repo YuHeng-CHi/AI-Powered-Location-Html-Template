@@ -1,4 +1,4 @@
-﻿// ============================================================
+// ============================================================
 // ui/main_window.h
 // 职责：Qt 桌面控制台：页面与主窗口装配（不直接处理 HTTP）
 // 约定：桌面端直接调用 Repository/Service，不经过 HTTP 接口
@@ -16,8 +16,9 @@ class QTableWidget;
 class QCloseEvent;
 class QLabel;
 class QLineEdit;
+class QListWidget;
 class QSpinBox;
-class QTabWidget;
+class QStackedWidget;
 class QToolButton;
 class QTreeWidget;
 class QPushButton;
@@ -39,6 +40,19 @@ public:
     explicit MainWindow(const AppPaths &paths, const AppSettings &settings,
                         int startTab = 0, QWidget *parent = nullptr);
     ~MainWindow() override;
+
+    // 侧边导航行号（扁平结构：9 个入口，无嵌套页签）
+    enum NavRow {
+        RowOverview = 0,
+        RowSessions,
+        RowAttendance,
+        RowWps,
+        RowStudents,
+        RowUsers,
+        RowDatabase,
+        RowLogs,
+        RowSettings,
+    };
 
 private slots:
     void startService();
@@ -80,15 +94,14 @@ private:
     AppPaths m_paths;
     ServiceController *m_controller = nullptr;
 
-    QTabWidget *m_tabs = nullptr;
-    QTabWidget *m_recordsTabs = nullptr;  ///< 签到记录：场次 + 考勤
-    QTabWidget *m_systemTabs = nullptr;   ///< 系统：用户 + 数据库 + 日志 + 设置
+    // 侧边导航 + 堆叠页面
+    QListWidget *m_nav = nullptr;
+    QStackedWidget *m_stack = nullptr;
     QLineEdit *m_hostEdit = nullptr;
     QSpinBox *m_portSpin = nullptr;
     QComboBox *m_profileBox = nullptr;
     QLabel *m_profileHint = nullptr;
-    QPushButton *m_startButton = nullptr;
-    QPushButton *m_stopButton = nullptr;
+    QPushButton *m_startButton = nullptr;  ///< 启动/停止二合一：按当前服务状态切换文案
 
     LogPanel *m_logPanel = nullptr;
 

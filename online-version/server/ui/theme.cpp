@@ -131,28 +131,27 @@ QTabBar::tab:selected {
     border-bottom-color: #ffffff;
 }
 
-/* 嵌套子页签（签到记录/系统内部）：弱化为下划线式，与顶级页签拉开层级 */
-QTabWidget#subTabs::pane {
-    border: 0;
-    background: transparent;
-    top: 0;
+/* 侧边导航（主结构）：白卡 + 选中项左侧 3px 主题色条 */
+QListWidget#sideNav {
+    background: #ffffff;
+    border: 1px solid #dbe6f0;
+    border-radius: 12px;
+    padding: 6px;
 }
-QTabWidget#subTabs QTabBar::tab {
-    padding: 6px 12px;
-    margin-right: 2px;
-    border: 0;
-    border-bottom: 2px solid transparent;
-    border-radius: 0;
+QListWidget#sideNav::item {
     color: #5b748c;
-    font-size: 12px;
+    padding: 8px 10px;
+    margin: 1px 0;
+    border-radius: 8px;
+    border-left: 3px solid transparent;
     font-weight: 600;
 }
-QTabWidget#subTabs QTabBar::tab:hover { color: #1e3a52; background: transparent; }
-QTabWidget#subTabs QTabBar::tab:selected {
-    background: transparent;
+QListWidget#sideNav::item:hover { background: #eef6fd; color: #1e3a52; }
+QListWidget#sideNav::item:selected {
+    background: #e6f4f1;
     color: #1f7a6e;
-    border: 0;
-    border-bottom: 2px solid #2a9d8f;
+    border-left: 3px solid #2a9d8f;
+    font-weight: 700;
 }
 
 /* 键盘焦点环：描边提示当前焦点 */

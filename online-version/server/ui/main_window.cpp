@@ -50,8 +50,10 @@
 #include <QRandomGenerator>
 #include <QTcpSocket>
 #include <QPushButton>
+#include <QListWidget>
 #include <QSpinBox>
 #include <QSignalBlocker>
+#include <QStackedWidget>
 #include <QStatusBar>
 #include <QTabWidget>
 #include <QTimer>
@@ -97,6 +99,21 @@ QFrame *makeStatCard(const QString &title, const QString &hint, QLabel **valueLa
     return card;
 }
 
+/// 旧版 8 页签序号（main.cpp tabIndexFromName）→ 新侧边导航行，保持 --tab 参数兼容。
+int navRowFromLegacyTab(int tab)
+{
+    switch (tab) {
+    case 4:  return MainWindow::RowSessions;
+    case 5:  return MainWindow::RowAttendance;
+    case 3:  return MainWindow::RowStudents;
+    case 6:  return MainWindow::RowUsers;
+    case 2:  return MainWindow::RowDatabase;
+    case 1:  return MainWindow::RowLogs;
+    case 7:  return MainWindow::RowSettings;
+    default: return MainWindow::RowOverview;
+    }
+}
+
 } // namespace
 
 MainWindow::MainWindow(const AppPaths &paths, const AppSettings &settings, int startTab,
@@ -121,8 +138,11 @@ MainWindow::MainWindow(const AppPaths &paths, const AppSettings &settings, int s
     wireController();
     refreshAllPages();
 
-    if (startTab > 0 && startTab < m_tabs->count())
-        m_tabs->setCurrentIndex(startTab);
+    if (m_nav) {
+        const int startRow = navRowFromLegacyTab(startTab);
+        if (startRow > 0 && startRow < m_stack->count())
+            m_nav->setCurrentRow(startRow);
+    }
 
     if (m_controller->databaseOpen() && settings.autoStartService) {
         startService();
@@ -217,58 +237,72 @@ void MainWindow::buildUi(const AppSettings &settings)
     m_startButton = new QPushButton(QStringLiteral("▶  一键启动服务"), header);
     m_startButton->setObjectName(QStringLiteral("primary"));
     m_startButton->setMinimumHeight(34);
-    m_stopButton = new QPushButton(QStringLiteral("■  停止"), header);
-    m_stopButton->setEnabled(false);
     auto *browseButton = new QPushButton(QStringLiteral("打开浏览器"), header);
     auto *copyButton = new QPushButton(QStringLiteral("复制地址"), header);
     headerLayout->addWidget(m_startButton);
-    headerLayout->addWidget(m_stopButton);
     headerLayout->addWidget(browseButton);
     headerLayout->addWidget(copyButton);
 
     root->addWidget(header);
 
-    // ---------------- 标签页 ----------------
-    m_tabs = new QTabWidget(central);
+    // ---------------- 侧边导航 + 堆叠页面 ----------------
+    // 扁平结构（v2.4 简化）：嵌套页签 -> 左侧一栏到底，任何页面一次点击直达
+    //   看板 / 场次 / 考勤录入 / WPS 表单 / 学生 / 后台用户 / 数据库 / 运行日志 / 设置
+    auto *body = new QHBoxLayout;
+    body->setSpacing(10);
 
-    // 信息架构（v2.3 简化）：8 个页签 -> 4 个
-    //   看板   : 总览
-    //   签到记录: 场次 + 考勤（内嵌切换）
-    //   学生   : 名单
-    //   系统   : 后台用户 + 数据库 + 运行日志 + 设置（内嵌切换）
-    m_tabs->addTab(buildOverviewPage(), QStringLiteral("看板"));
+    m_nav = new QListWidget(central);
+    m_nav->setObjectName(QStringLiteral("sideNav"));
+    m_nav->setFixedWidth(152);
 
-    m_recordsTabs = new QTabWidget(m_tabs);
-    m_recordsTabs->setObjectName(QStringLiteral("subTabs"));
-    m_sessionsPage = new SessionsPage(m_recordsTabs);
-    m_recordsTabs->addTab(m_sessionsPage, QStringLiteral("场次"));
-    m_attendancePage = new AttendancePage(m_recordsTabs);
-    m_recordsTabs->addTab(m_attendancePage, QStringLiteral("考勤录入"));
-    m_tabs->addTab(m_recordsTabs, QStringLiteral("签到记录"));
+    m_stack = new QStackedWidget(central);
+
+    const auto addPage = [this](const QString &navText, QWidget *page) {
+        m_stack->addWidget(page);
+        auto *item = new QListWidgetItem(navText, m_nav);
+        item->setTextAlignment(Qt::AlignLeft | Qt::AlignVCenter);
+    };
+
+    addPage(QStringLiteral("📊  看板"), buildOverviewPage());
+
+    m_sessionsPage = new SessionsPage(m_stack);
+    addPage(QStringLiteral("🗓  场次"), m_sessionsPage);
+
+    m_attendancePage = new AttendancePage(m_stack);
+    addPage(QStringLiteral("✍️  考勤录入"), m_attendancePage);
 
     m_wpsPage = buildWpsPage();
-    m_tabs->addTab(m_wpsPage, QStringLiteral("WPS 表单"));
+    addPage(QStringLiteral("📮  WPS 表单"), m_wpsPage);
 
-    m_studentsPage = new StudentsPage(m_tabs);
-    m_tabs->addTab(m_studentsPage, QStringLiteral("学生"));
+    m_studentsPage = new StudentsPage(m_stack);
+    addPage(QStringLiteral("🎓  学生"), m_studentsPage);
 
-    m_systemTabs = new QTabWidget(m_tabs);
-    m_systemTabs->setObjectName(QStringLiteral("subTabs"));
-    m_usersPage = new UsersPage(m_systemTabs);
-    m_systemTabs->addTab(m_usersPage, QStringLiteral("后台用户"));
-    m_databasePage = new DatabaseBrowser(m_systemTabs);
-    m_systemTabs->addTab(m_databasePage, QStringLiteral("数据库"));
-    m_logPanel = new LogPanel(m_systemTabs);
-    m_systemTabs->addTab(m_logPanel, QStringLiteral("运行日志"));
-    m_systemTabs->addTab(buildSettingsPage(), QStringLiteral("设置"));
-    m_tabs->addTab(m_systemTabs, QStringLiteral("系统"));
+    m_usersPage = new UsersPage(m_stack);
+    addPage(QStringLiteral("👤  后台用户"), m_usersPage);
 
+    m_databasePage = new DatabaseBrowser(m_stack);
+    addPage(QStringLiteral("🗄  数据库"), m_databasePage);
 
-    connect(m_tabs, &QTabWidget::currentChanged, this, [this](int index) {
-        if (m_wpsPage && m_tabs->widget(index) == m_wpsPage)
+    m_logPanel = new LogPanel(m_stack);
+    addPage(QStringLiteral("📜  运行日志"), m_logPanel);
+
+    addPage(QStringLiteral("⚙️  设置"), buildSettingsPage());
+
+    // 切页时的顺手刷新：WPS 表单列表、考勤场次下拉保持最新
+    connect(m_nav, &QListWidget::currentRowChanged, this, [this](int row) {
+        if (row < 0)
+            return;
+        m_stack->setCurrentIndex(row);
+        if (row == RowWps && m_wpsPage)
             refreshWpsForms();
+        if (row == RowAttendance && m_attendancePage)
+            m_attendancePage->reloadSessions();
     });
-    root->addWidget(m_tabs, 1);
+    m_nav->setCurrentRow(RowOverview);
+
+    body->addWidget(m_nav);
+    body->addWidget(m_stack, 1);
+    root->addLayout(body, 1);
     setCentralWidget(central);
 
     // ---------------- 状态栏 ----------------
@@ -307,8 +341,13 @@ void MainWindow::buildUi(const AppSettings &settings)
                                  .arg(settings.siteMode);
     });
 
-    connect(m_startButton, &QPushButton::clicked, this, &MainWindow::startService);
-    connect(m_stopButton, &QPushButton::clicked, this, &MainWindow::stopService);
+    connect(m_startButton, &QPushButton::clicked, this, [this]() {
+        // 启动/停止二合一：按当前状态决定动作
+        if (m_controller->serviceRunning())
+            stopService();
+        else
+            startService();
+    });
     connect(browseButton, &QPushButton::clicked, this, &MainWindow::onOpenBrowser);
     connect(copyButton, &QPushButton::clicked, this, &MainWindow::onCopyAddress);
 }
@@ -368,7 +407,7 @@ QWidget *MainWindow::buildOverviewPage()
 
     connect(refreshBtn, &QPushButton::clicked, this, &MainWindow::onRefreshOverview);
     connect(backupBtn, &QPushButton::clicked, this, &MainWindow::onBackup);
-    connect(logBtn, &QPushButton::clicked, this, [this]() { m_tabs->setCurrentWidget(m_logPanel); });
+    connect(logBtn, &QPushButton::clicked, this, [this]() { m_nav->setCurrentRow(RowLogs); });
     connect(webBtn, &QPushButton::clicked, this, [this]() {
         if (!m_controller->serviceRunning()) {
             notify(this, QStringLiteral("服务未启动"),
@@ -1486,8 +1525,12 @@ void MainWindow::stopService()
 
 void MainWindow::onServiceStateChanged(bool running)
 {
-    m_startButton->setEnabled(!running);
-    m_stopButton->setEnabled(running);
+    // 二合一按钮：运行中显示「停止」，停止时显示「一键启动」
+    m_startButton->setText(running ? QStringLiteral("■  停止服务")
+                                   : QStringLiteral("▶  一键启动服务"));
+    m_startButton->setObjectName(running ? QString() : QStringLiteral("primary"));
+    m_startButton->style()->unpolish(m_startButton);
+    m_startButton->style()->polish(m_startButton);
     m_hostEdit->setEnabled(!running);
     m_portSpin->setEnabled(!running);
     if (m_profileBox)
@@ -1633,10 +1676,10 @@ void MainWindow::onSaveSettings()
 
 void MainWindow::onOpenAttendance(qint64 sessionId)
 {
+    if (m_nav->currentRow() != RowAttendance)
+        m_nav->setCurrentRow(RowAttendance);  // 切页时会顺带 reloadSessions
     m_attendancePage->reloadSessions();
     m_attendancePage->selectSession(sessionId);
-    m_tabs->setCurrentWidget(m_recordsTabs);
-    m_recordsTabs->setCurrentWidget(m_attendancePage);
 }
 
 } // namespace ov::ui
