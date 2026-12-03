@@ -357,6 +357,45 @@ try {
     Check '错误回调令牌被拒（401）' ((Get-StatusCode ('/api/integrations/wps/webhook?token=bad') 'POST' @{}) -eq 401)
     Check 'WPS 导出返回二维表' ((Invoke-ApiJson '/api/integrations/wps/export' 'GET' $null $adminToken).sheets.Count -eq 2)
 
+
+    Write-Host ''
+    Write-Host '-- 多场次 / 考勤备注 / 暂存池流入 --' -ForegroundColor Cyan
+
+    # 同一天多场次
+    $multi1 = Invoke-ApiJson '/api/admin/sessions' 'POST' @{ date = $today; course = '冒烟同天-1'; defaultStatus = 'absent' } $adminToken
+    $multi2 = Invoke-ApiJson '/api/admin/sessions' 'POST' @{ date = $today; course = '冒烟同天-2'; defaultStatus = 'absent' } $adminToken
+    Check '同一天可以建多个场次' ($multi1.session.id -gt 0 -and $multi2.session.id -gt 0 -and $multi1.session.id -ne $multi2.session.id)
+
+    # 考勤备注读写
+    $attMulti = Invoke-ApiJson ('/api/admin/sessions/' + $multi1.session.id + '/attendance') 'GET' $null $adminToken
+    $noteStudentId = $attMulti.records[0].studentId
+    $null = Invoke-ApiJson ('/api/admin/sessions/' + $multi1.session.id + '/attendance') 'PUT' @{ records = @(@{ studentId = $noteStudentId; status = 'special'; note = '冒烟备注' }) } $adminToken
+    $attAfter = Invoke-ApiJson ('/api/admin/sessions/' + $multi1.session.id + '/attendance') 'GET' $null $adminToken
+    $noteRecord = $attAfter.records | Where-Object { $_.studentId -eq $noteStudentId }
+    Check '考勤备注可写可读' ($noteRecord.status -eq 'special' -and $noteRecord.note -eq '冒烟备注') ('status=' + $noteRecord.status + ' note=' + $noteRecord.note)
+
+    # 暂存池 → 人工流入考勤
+    $freeForm = Invoke-ApiJson '/api/admin/wps/forms' 'POST' @{ name = '冒烟暂存表单' } $adminToken
+    Check '可创建未定向的 WPS 表单' ($freeForm.token.Length -ge 32)
+    $stagePerson = $roster[13].studentNo
+    $pushBody = @{ event = 'create_answer'; aid = 'smoke-stage-1'; messageTs = 1700000000000;
+                   answerContents = @(@{ title = '打卡信息'; value = $stagePerson },
+                                      @{ title = '你的状态'; value = @('备注: 冒烟暂存') }) }
+    $pushResp = Invoke-ApiJson $freeForm.path 'POST' $pushBody
+    Check '未定向表单的打卡进入暂存池' ($pushResp.staged -eq $true -and $pushResp.archived -eq $false) ('staged=' + $pushResp.staged)
+    $stagedList = Invoke-ApiJson ('/api/admin/staging?formId=' + $freeForm.id) 'GET' $null $adminToken
+    Check '暂存池可按表单过滤' ($stagedList.count -ge 1) ('count=' + $stagedList.count)
+    $admitBody = @{ person = $stagePerson; status = 'special'; note = '冒烟流入'; sessionId = $multi1.session.id }
+    $admitResp = Invoke-ApiJson ('/api/admin/staging/' + $stagedList.items[0].id + '/admit') 'POST' $admitBody $adminToken
+    Check '暂存记录可人工流入考勤' ($admitResp.ok -eq $true -and $admitResp.studentNo -eq $stagePerson)
+    $attAdmit = Invoke-ApiJson ('/api/admin/sessions/' + $multi1.session.id + '/attendance') 'GET' $null $adminToken
+    $admitted = $attAdmit.records | Where-Object { $_.studentNo -eq $stagePerson }
+    Check '流入后考勤记录为特殊情况' ($admitted.status -eq 'special') ('status=' + $admitted.status)
+
+    # 清理本轮新增数据
+    $null = Invoke-Api ('/api/admin/wps/forms/' + $freeForm.id) 'DELETE' $null $adminToken
+    $null = Invoke-Api ('/api/admin/sessions/' + $multi1.session.id) 'DELETE' $null $adminToken
+    $null = Invoke-Api ('/api/admin/sessions/' + $multi2.session.id) 'DELETE' $null $adminToken
     $identities = (Invoke-ApiJson '/api/admin/identities?channel=wechat' 'GET' $null $adminToken).identities | Where-Object { $_.externalId -eq 'smoke-openid-1' }
     foreach ($identity in $identities) { $null = Invoke-Api ('/api/admin/identities/' + $identity.id) 'DELETE' $null $adminToken }
     foreach ($c in (Invoke-ApiJson '/api/admin/clients' 'GET' $null $adminToken).clients) { if ($c.name -eq '冒烟Bot') { $null = Invoke-Api ('/api/admin/clients/' + $c.id) 'DELETE' $null $adminToken } }

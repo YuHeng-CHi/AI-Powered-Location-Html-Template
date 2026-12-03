@@ -752,7 +752,7 @@ powershell -ExecutionPolicy Bypass -File scripts/check.ps1
 1. 停旧进程
 2. 构建后端
 3. 语法检查：前端 JS（16 个）+ PowerShell 脚本（16 个）
-4. 冒烟测试：101 项
+4. 冒烟测试：108 项
 5. 审核模式测试：42 项
 6. 前端 UI 回归：无头浏览器跑欢迎页/报告页/后台 11 视图，再做按钮动作检查（WPS 保存、学生搜索、设置保存、考勤批量）
 

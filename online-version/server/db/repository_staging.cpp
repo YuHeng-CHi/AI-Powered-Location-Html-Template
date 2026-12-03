@@ -9,6 +9,7 @@
 
 #include <QSqlError>
 #include <QSqlQuery>
+#include <QSqlRecord>
 
 namespace ov {
 
@@ -38,12 +39,15 @@ StagingRow readStaging(const QSqlQuery &query)
     row.archivedAt = query.value(11).toString();
     row.aid = query.value(12).toString();
     row.editCount = query.value(13).toInt();
+    // form_id 用于「按表单筛选暂存池」；老数据可能为 0（未归属）
+    if (query.record().indexOf(QStringLiteral("form_id")) >= 0)
+        row.formId = query.value(QStringLiteral("form_id")).toLongLong();
     return row;
 }
 
 const char *kStagingColumns =
     "id, person, student_no, student_id, status, note, outcome, message, raw_json, "
-    "pushed_at, session_id, archived_at, aid, edit_count";
+    "pushed_at, session_id, archived_at, aid, edit_count, form_id";
 
 } // namespace
 
